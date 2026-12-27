@@ -10,14 +10,14 @@ using System.Threading;
 using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("HDE")]
 [assembly: AssemblyProduct("HDE")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyInformationalVersion("0.1.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyInformationalVersion("0.1.1")]
 public class App:Form{
  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,int vk);
  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};
  Log log=new Log{source="Waiting for launch"};
- int pid,seconds,refMode=850,tab;
+ int pid,seconds,nextSample,refMode=850,tab;
  bool busy,armed,updating,waiting,exited;
  volatile bool cancel;
  DateTime requested,gameStarted;
@@ -72,11 +72,12 @@ public class App:Form{
      if(pid!=game.Id){
       if(pid!=0){cancel=true;Disarm();log.Add("restart","HD2 process changed");}
       if(!waiting && !exited && pid==0)log.source="Detected externally launched game";
-      pid=game.Id;seconds=0;gameStarted=DateTime.UtcNow;waiting=false;exited=false;log.gameState="Running";
+      pid=game.Id;seconds=nextSample=0;gameStarted=DateTime.UtcNow;waiting=false;exited=false;log.gameState="Running";
       log.CheckInstall();log.Add("game_detected","helldivers2.exe");message="HD2 detected. Arm F8 to test while the game has focus.";
      }
      seconds=Math.Max(0,(int)(DateTime.UtcNow-gameStarted).TotalSeconds);
-     if(seconds%5==0)log.SampleGame(game);
+     log.gameState="Running";
+     if(seconds>=nextSample){log.SampleGame(game);nextSample=seconds+5;}
      clock=String.Format("{0:00}:{1:00}",seconds/60,seconds%60);
     }
    }finally{foreach(var game in games)game.Dispose();}
@@ -107,10 +108,12 @@ public class App:Form{
    try{BeginInvoke((Action)delegate{
     busy=false;
     if(cancel||b==null||pid!=game){log.Add("trial_cancelled","Game ended or restarted");return;}
-    b.referenceRpm=mode;
+    b.referenceRpm=mode;b.build=log.build;
     log.bursts.Add(b);log.Add("trial_completed",b.result);
     result=b.estimatedRpm>0?b.estimatedRpm+" RPM  /  estimate":b.result;
-    message=b.estimatedRpm==0?"No clear cadence. Check the game output device and try a quieter test.":"Estimated from playback timing. Other sounds can affect the result.";
+    message=b.estimatedRpm>0?b.Verdict()+" ("+mode+" RPM). Other game sounds can affect the estimate.":
+     b.gameAudioSessions==0?"Check that HD2 audio is playing, then retry. The report includes meter diagnostics.":
+     "No reliable estimate. Try a sustained burst away from other gunfire.";
     Invalidate();
    });}catch(InvalidOperationException){}
   });
@@ -178,7 +181,7 @@ public class App:Form{
   canvas=g;g.Clear(BackColor);g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   Box(0,0,920,4,red);
   for(int i=0;i<3;i++)using(var b=new SolidBrush(red))g.FillPolygon(b,new[]{new Point(34+i*12,50),new Point(44+i*12,22),new Point(52+i*12,22),new Point(42+i*12,50)});
-  Txt("HDE",84,15,105,31,paper,true);Txt("STALWART   /   0.1.0",183,28,270,14,sub,true);
+  Txt("HDE",84,15,105,31,paper,true);Txt("STALWART   /   0.1.1",183,28,270,14,sub,true);
   Btn(pid!=0?"HD2 running":waiting?"Opening Steam...":"Launch HD2",694,17,192,Launch,true,pid==0&&!waiting&&!busy);
   string[] tabs={"Stalwart test","Diagnostics","Updates & removal"};
   for(int i=0;i<3;i++){int id=i,x=34+i*201;Txt(tabs[i],x,84,194,16,i==tab?paper:sub,true);
@@ -197,7 +200,8 @@ public class App:Form{
    Txt("Six seconds of game playback levels only. No audio recording or microphone.",54,435,810,15,sub);
    Btn(armed?"Release F8":"Arm F8",54,472,155,Arm,armed,pid!=0&&!busy);
    Btn("Capture after 5 s",222,472,209,delegate{CaptureBurst(5);},false,pid!=0&&!busy);
-   Txt(log.bursts.Count+" completed tests",511,484,330,15,sub);
+   var stats=TrialSummary.For(log.bursts,refMode);
+   Txt(refMode+" RPM    "+stats.estimated+" estimates    "+stats.unresolved+" unclear",511,484,350,15,sub);
   }else if(tab==1){
    Txt("Session timeline",54,266,400,24,paper,true);
    Txt(log.samples.Count+" performance samples",590,273,265,15,sub);

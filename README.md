@@ -1,6 +1,6 @@
 # HDE
 
-**Windows x64 · 0.1.0 · Stalwart research build**
+**Windows x64 · 0.1.1 · Stalwart research build**
 
 [Download HDE.exe](desktop/HDE.exe?raw=true) · [Source and update channel](desktop/) · [Previous Arsenal project](LEGACY.md)
 
@@ -10,13 +10,13 @@ HDE is a portable companion for the regular Steam version of Helldivers 2. It ru
 
 1. Save HDE.exe in a writable folder and open it. Click **Launch HD2**. HDE starts the report before dispatching the Steam request. An already running game is detected while HDE is open, but earlier launch events cannot be recovered.
 2. Equip the M-105 Stalwart in game. Set the desired fire rate using the game's own weapon controls. Match the reference in HDE. Reference buttons label trials only.
-3. Choose **Arm F8**. Return to the game, press F8 just before firing, and fire continuously for four to five seconds. The meter samples six seconds on the default Windows playback device. If another app already uses F8, use **Capture after 5 s** and switch back to HD2. Release F8 in HDE after testing.
-4. In a quiet area repeat two or more times at 700, 850 and 1150 RPM. Avoid other gunfire. The meter sees all game sounds and cannot identify a particular weapon. An estimate is acoustic evidence, not game readback. Inconclusive results and missing audio sessions stay in the report.
+3. Choose **Arm F8**. Return to the game, press F8 just before firing, and fire continuously for four to five seconds. The meter samples six seconds from active HD2 audio sessions across Windows playback devices. If another app already uses F8, use **Capture after 5 s** and switch back to HD2. Release F8 in HDE after testing.
+4. In a quiet area repeat two or more times at 700, 850 and 1150 RPM. Avoid other gunfire. The meter sees all game sounds and cannot identify a particular weapon. Each estimate comes from playback timing. Inconclusive results and missing audio sessions stay in the report.
 5. Click **Export to Desktop** once after the tests, before closing HDE. Share that single HDE-Stalwart JSON file for analysis. No automatic upload occurs.
 
 ## Report and privacy
 
-The report includes UTC launch and detection events, Steam build when available, file version, OS version, core count, process working set, CPU time, thread count, test labels, estimated cadence, confidence metrics and onset timings. Samples are collected about every five seconds while HDE observes HD2. The report retains the latest 7,200 samples and 1,500 events. Game exit leaves the session available until HDE closes. No process memory reads, microphone, audio recording, chat, screenshots, player identifiers or raw logs. The optional F8 hotkey is registered only while armed.
+The report includes UTC launch and detection events, Steam build when available, file version, OS version, core count, process working set, CPU time, thread count, test labels, estimated cadence, confidence metrics and onset timings. Each trial includes output and session counts, sampling gaps and peak spacing agreement. The comparison section groups results by selected reference and separates matching estimates from unresolved tests. Median RPM includes all usable estimates for that reference. Samples are collected about every five seconds while HDE observes HD2. The report retains the latest 7,200 samples and 1,500 events. Game exit leaves the session available until HDE closes. No process memory reads, microphone, audio recording, chat, screenshots, player identifiers or raw logs. The optional F8 hotkey is registered only while armed.
 
 ## Updates and removal
 

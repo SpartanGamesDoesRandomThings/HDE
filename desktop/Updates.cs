@@ -9,7 +9,7 @@ using System.Runtime.Serialization.Json;
 
 public class Channel { public string version,sha256; }
 public static class Updates {
- public const string VersionText="0.1.0";
+ public const string VersionText="0.1.1";
  public const string Owner="SpartanGamesDoesRandomThings";
  static byte[] Read(string url,int limit,string accept) {
   var req=(HttpWebRequest)WebRequest.Create(url);
