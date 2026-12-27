@@ -33,16 +33,23 @@ stingray={
            destroy_gui=function() label="" end},
     Gui={resolution=function() return 1920,1080 end,rect=function() end,
          text=function(_,s) label=label..s end},
-    Keyboard={button_id=function(name) return name end,pressed=function(id) return id==button end},
+    Keyboard={button_name=function(i) if i>=97 and i<=122 then return string.char(i) end end,button_id=function(name) return name end,pressed=function(id) return id==button end},
     Color=vec,Vector3=vec,Vector2=vec
 }
 update=function(dt,v) return v end
+local fov, rendered, cameras=1,nil,1
+local unit={}
+stingray.Camera={vertical_fov=function() return fov end,set_vertical_fov=function(_,v) fov=v end}
+stingray.Unit={alive=function() return true end, num_cameras=function() return cameras end,
+    camera=function(_,i) assert(i==1); return "cam" end}
+stingray.World.units=function() return {unit} end
+render=function() rendered=fov; return 7,nil,3 end
 assert(loadstring(source))()
 assert(init(42)==42 and init(43)==43)
 assert(logs:find("started 1 of 1 mods",1,true),logs)
 button="f7"
 assert(update(0.016,23)==23)
-assert(label:find("HELLFORGE",1,true) and calls==1, logs)
+assert(label:find("HELLFORGE",1,true) and label:find("HFE / Interface",1,true) and calls==1, logs)
 button=""
 update(0.016)
 button="f7"
@@ -61,6 +68,7 @@ local function step(k)
     return label
 end
 step("f7")
+step("tab"); step("tab")
 assert(step("tab"):find("Example"))
 step("enter")
 assert(step("right"):find("Apply (1)",1,true))
@@ -78,3 +86,54 @@ assert(menu.get("example.power")==5)
 step("delete"); step("home"); step("f10")
 assert(menu.get("example.power")==1 and #observed==2)
 print("Loader sliders, toggles, choices, callbacks, discard, conflict detection and reset passed")
+
+
+assert(menu.get("hfea.scale")==100 and menu.get("hfea.theme")==1)
+assert(menu.get("hfea.fovEnabled")==false)
+assert(menu.set("hfea.fov",10)); assert(menu.set("hfea.fovEnabled",true))
+local a,b,c=render()
+assert(a==7 and b==nil and c==3)
+assert(math.abs(rendered-1-math.rad(10))<0.00001 and fov==1)
+fov=0.4; render(); assert(rendered==0.4 and fov==0.4)
+cameras=2; fov=1; render(); assert(rendered==1 and fov==1)
+assert(menu.set("hfea.fovEnabled",false))
+print("Camera render scope, readback, original angle, scope guard and multi-camera guard passed")
+
+step("insert"); step("2"); step("."); step("5"); step("enter")
+step("f10"); assert(menu.get("example.power")==2.5)
+step("insert"); step("9"); step("9")
+assert(step("enter"):find("Invalid value")); step("escape")
+assert(menu.get("example.power")==2.5)
+local files={}
+local normalOpen=io.open
+io.open=function(name,mode)
+    if not name:find("hfe_arsenal_",1,true) then return normalOpen(name,mode) end
+    if mode=="w" then files[name]="" end
+    return {write=function(_,s) files[name]=files[name]..s;return true end,
+        read=function() return files[name] end,close=function() return true end}
+end
+assert(step("f3"):find("Saved section"))
+step("f6");step("f10");assert(menu.get("example.power")==1)
+assert(step("f2"):find("staged"));step("f10");assert(menu.get("example.power")==2.5)
+assert(step("end"):find("Default:"))
+assert(step("f11"):find("Exported"))
+step("f9")
+for ch in ("opacity"):gmatch(".") do step(ch) end
+assert(step("enter"):find("Panel opacity"))
+step("left"); step("f10")
+assert(menu.get("hfea.alpha")==92)
+print("Typed decimals, bounds, preset round trip, reset, changed fields, diagnostics and search passed")
+
+assert(ModBindingsMenu.register_binding("sample.key","Action",nil,{default="j",backend="extended",category="Example"}))
+step("f7");step("f7")
+step("f9")
+for ch in ("action"):gmatch(".") do step(ch) end
+assert(step("enter"):find("Action"))
+step("insert");step("k");step("f10")
+assert(menu.get("sample.key")=="k")
+step("home");step("f10");assert(menu.get("sample.key")=="j")
+print("Key capture and reset passed")
+step("f12")
+assert(label:find("CHANGED") and label:find("Power") and not label:find("Example / Keys"))
+step("f6");step("f10");assert(menu.get("example.power")==1)
+print("Changed settings filter and selective reset passed")

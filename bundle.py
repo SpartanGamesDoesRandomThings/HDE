@@ -13,12 +13,12 @@ from build import PATCH, OUTPUT
 RELEASE = ("https://github.com/pat-pat-patrick/boot-mod-loader/releases/download/"
            "v0.14.1/Boot.Mod.Loader.v0.14.1.zip")
 SHA256 = "9245b12c031a8d3b7cdf780a637fb140983626524c180378b56d32d361bf2831"
-BUNDLE = "HFE-Arsenal-0.2.0.zip"
+BUNDLE = "HFE-Arsenal-0.3.0.zip"
 FOLDER = "HFE Arsenal"
 MANIFEST = {
     "Version": 1,
     "Guid": "ad0dae68-90b2-49aa-a43f-87ff72c04ca1",
-    "Name": "HFE Arsenal 0.2.0",
+    "Name": "HFE Arsenal 0.3.0",
     "Description": "F7 reticle and mod settings editor with Boot Mod Loader 0.14.1 included. Disable other boot replacements.",
     "Targets": ["Official"],
     "Options": [{"Name": "HFE Arsenal + Boot Mod Loader", "Include": [FOLDER],

@@ -7,7 +7,7 @@ function HFEOptions.list()
         local rows = {}
         if not g.own then
             for _, o in ipairs(g.options) do
-                if o.kind == "slider" or o.kind == "choice" or o.kind == "toggle" then
+                if o.kind == "slider" or o.kind == "choice" or o.kind == "toggle" or (o.kind=="key" and MBB.bindings[o.id]) then
                     local copy = {}
                     for _, k in ipairs({"id","kind","label","description","default","min","max","step","decimals"}) do
                         copy[k] = o[k]
@@ -17,15 +17,26 @@ function HFEOptions.list()
                 end
             end
         end
-        if #rows > 0 then result[#result+1] = {g.title,rows} end
+        if #rows > 0 then result[#result+1] = {g.title..(g.keys and " / Keys" or ""),rows} end
     end
     return result
 end
 function HFEOptions.get(id) return MOM.values[id] end
 function HFEOptions.apply(id, expected, value)
     local o = MOM.options[id]
-    if not o or o.group.own or o.kind == "key" then return false,"Unavailable" end
+    if not o or o.group.own then return false,"Unavailable" end
     if MOM.values[id] ~= expected then return false,"Changed elsewhere. Discard and retry." end
+    if o.kind=="key" then
+        if not MBB.bindings[id] or type(value)~="string" then return false,"Invalid key" end
+        if value==o.default then return MBB.set_binding(id,nil) end
+        if value~="" and (value=="f7" or not MBB.resolve(value)) then return false,"Reserved or unknown key" end
+        if value~="" then
+            for other in pairs(MBB.bindings) do
+                if other~=id and MOM.values[other]==value then return false,"Key already bound in another mod" end
+            end
+        end
+        return MBB.set_binding(id,value=="" and {} or {value})
+    end
     local ok, reason = MOM.set(id,value)
     if not ok then return false,reason end
     local updated = MOM.values[id]

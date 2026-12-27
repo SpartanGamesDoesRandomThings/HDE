@@ -15,7 +15,7 @@ ROOT = "HellForge-Expansion-0.9.5/"
 PATCH = "9ba626afa44a3aa3.patch_0"
 CATEGORIES = "primary secondary throwables boosters perks support backpacks offensive defensive vehicles".split()
 ADDON = "mods/hfe/arsenal"
-OUTPUT = "HFE-Arsenal-0.2.0-addon.zip"
+OUTPUT = "HFE-Arsenal-0.3.0-addon.zip"
 
 
 def resource_id(name):
@@ -59,7 +59,7 @@ def build(data):
         raise ValueError("Expected the original c0ed025d383f player ZIP")
     with ZipFile(BytesIO(data)) as src:
         header = bytearray(src.read(ROOT + "data/" + PATCH)[:192])
-        code = Path("arsenal.lua").read_text(encoding="utf8").replace("--CATALOG--", catalog(src)).encode()
+        code = Path("arsenal.lua").read_text(encoding="utf8").replace("--CATALOG--", catalog(src)).replace("--TOOLS--", Path("tools.lua").read_text(encoding="utf8")).encode()
     if not code.startswith(("-- HD2-Addon: " + ADDON + "\n").encode()):
         raise ValueError("Wrong Lua addon identity")
     if struct.unpack_from("<Q", header, 104)[0] != resource_id("mods/hfe/field_editor_binding"):

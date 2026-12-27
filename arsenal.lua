@@ -137,6 +137,7 @@ local function value(i)
     return current(i)
 end
 local function formatted(o,v)
+    if o.kind=="key" and v=="" then return "Unbound" end
     if o.choices then return tostring(o.choices[v] or "?") end
     if o.kind=="toggle" then return v and "On" or "Off" end
     return tostring(v)
@@ -163,6 +164,13 @@ local function change(i,d)
     focused,field,dirty=true,i,true
     local v=value(i)
     if d==0 then v=o.default
+    elseif o.kind=="key" then
+        local keys={""}
+        for c in ("abcdefghijklmnopqrstuvwxyz0123456789"):gmatch(".") do keys[#keys+1]=c end
+        for n=1,12 do if n~=7 then keys[#keys+1]="f"..n end end
+        local at=1
+        for n,k in ipairs(keys) do if k==v then at=n end end
+        v=keys[(at-1+d)%#keys+1]
     elseif o.kind=="toggle" then v=not v
     elseif o.choices then v=(v-1+d)%#o.choices+1
     else
@@ -174,6 +182,7 @@ local function change(i,d)
     if v==original then pending[i]=nil else pending[i]={original=original,value=v} end
     status="Yellow values are pending"
 end
+--TOOLS--
 local function toggle()
     if mode~=1 then return end
     if target~=nil then target=nil else target=active==nil end
@@ -209,15 +218,69 @@ local function apply()
 end
 local function selectMode(m)
     if not canLeave() then return end
+    review=false
     mode,focused,field,searching,dirty=m,false,1,false,true
     if m==2 then
         mods=HFEOptions and HFEOptions.list() or {}
+        table.sort(mods,function(a,b)
+            local x,y=a[1]:match("^HFE /")~=nil,b[1]:match("^HFE /")~=nil
+            if x~=y then return not x end
+            return a[1]<b[1]
+        end)
         modIndex=1
-        status="Only options registered by installed Lua mods appear here"
+        status="Enter to edit   /   Insert to type   /   F9 to search all settings"
     elseif m==1 then status="Apply activates this preset. Weapon selection is manual."
     else status="Planning only  /  Equip gear manually" end
 end
-selectMode(1)
+selectMode(HFEOptions and 2 or 1)
+local function searchOptions(skip)
+    if #mods==0 then return false end
+    local found={}
+    for m,g in ipairs(mods) do
+        for i,o in ipairs(g[2]) do
+            if (g[1].." "..o.label.." "..o.id):lower():find(query,1,true) then
+                found[#found+1]={m,i}
+            end
+        end
+    end
+    if #found==0 then return false end
+    local pick=found[1]
+    if skip then
+        for n,item in ipairs(found) do
+            if item[1]==modIndex and item[2]==field then pick=found[n%#found+1] end
+        end
+    end
+    modIndex,field,focused=pick[1],pick[2],true
+    return true
+end
+local function changedWorkspace()
+    if not canLeave() then return end
+    selectMode(2)
+    local changed={}
+    for _,g in ipairs(mods) do
+        local subset={}
+        for _,o in ipairs(g[2]) do
+            if HFEOptions.get(o.id)~=o.default then subset[#subset+1]=o end
+        end
+        if #subset>0 then changed[#changed+1]={g[1],subset} end
+    end
+    if #changed==0 then status="All registered settings at defaults"; return end
+    mods=changed
+    review=true
+    status="Changed fields only. Select Mod options to see all settings."
+end
+local function nextChanged()
+    local list=rows()
+    for j=1,#list do
+        local i=(field+j-1)%#list+1
+        if pending[i] or current(i)~=list[i].default then
+            field,focused,dirty=i,true,true
+            status="Default: "..formatted(list[i],list[i].default).."   Current: "..formatted(list[i],current(i))
+            return
+        end
+    end
+    dirty=true; status="All fields at defaults"
+end
 local function selectItem(n)
     if not canLeave() then return end
     if mode==2 then modIndex=n else index=n end
@@ -249,32 +312,56 @@ local function mouse()
 end
 local function input()
     if pressed("f7") then
-        opened,dirty=not opened,true
-        if opened and mode==2 and count()==0 then selectMode(2) end
+        opened,dirty,typed,searching=not opened,true,nil,false
+        if opened and not setting("remember",true) and count()==0 then group,index,field,focused=1,1,1,false end
+        if opened and mode==2 and count()==0 then
+            local old=rows()[field]
+            selectMode(2)
+            if old and setting("remember",true) then
+                for m,g in ipairs(mods) do
+                    for i,o in ipairs(g[2]) do if o.id==old.id then modIndex,field=m,i end end
+                end
+            end
+        end
         return
     end
-    if not opened then return end
+    if not opened then hotkeys(); return end
+    if typed then typeInput(); return end
     if not searching then
+        if pressed("f4") then compact=not compact; dirty=true; return end
+        if pressed("f5") then running=not running; dirty=true; return end
+        if pressed("f12") then changedWorkspace(); return end
+        if pressed("f11") then command(export); return end
+        if mode~=3 then
+            if pressed("insert") then startEdit(field); return end
+            if pressed("end") then nextChanged(); return end
+            if pressed("f1") then slot=slot%6+1; dirty=true; return end
+            if pressed("f3") then command(preset,true); return end
+            if pressed("f2") then command(preset,false); return end
+            if pressed("f6") then
+                for i=1,#rows() do change(i,0) end
+                status="Section defaults staged"; dirty=true; return
+            end
+        end
         local ok,clicked=pcall(mouse)
         if ok and clicked then return end
         if pressed("tab") then selectMode(mode%3+1); return end
         if pressed("f10") then apply(); return end
         if pressed("delete") then clear(); return end
         if pressed("f8") then toggle(); return end
-        if pressed("f9") and (mode==2 or not canLeave()) then return end
+        if pressed("f9") and not canLeave() then return end
     end
     if pressed("f9") then
-        if mode==2 then return end
         searching, query, dirty = not searching, "", true
         focused=false
-        status = "Search equipment by name"
+        status = mode==2 and "Search options by name or ID" or "Search equipment by name"
         return
     end
     if searching then
         local before = query
         if pressed("enter") or pressed("return") then
             searching, dirty = false, true
-            status = "Search equipment by name"
+            status = mode==2 and "Search options by name or ID" or "Search equipment by name"
             return
         elseif pressed("backspace") then query = query:sub(1,-2)
         elseif pressed("space") then query = query.." "
@@ -287,7 +374,9 @@ local function input()
         local nextHit = pressed("down")
         if before ~= query or nextHit then
             dirty = true
-            status = findNext(nextHit) and "Match" or "No match"
+            local match
+            if mode==2 then match=searchOptions(nextHit) else match=findNext(nextHit) end
+            status=match and "Match" or "No match"
         end
         return
     end
@@ -313,8 +402,6 @@ local function input()
     elseif enter and mode==1 then focused=true
     elseif pressed("f2") then profile = profile % 3 + 1
     elseif pressed("f3") then pinned = not pinned
-    elseif pressed("f4") then compact = not compact
-    elseif pressed("f5") then running = not running
     elseif pressed("f6") then elapsed = 0; running = false
     elseif pressed("enter") or pressed("return") then
         local name = groups[group][2][index][1]
@@ -331,15 +418,16 @@ local function discard(live)
 end
 
 local font = "core/performance_hud/debug"
+local hidden=false
 local function draw()
-    if not opened and not pinned and not active and not handle then return end
+    if not opened and not pinned and not active and not setting("clock",false) and not handle then return end
     local main, uiWorld, live = app.main_world(), nil, false
     for _, w in ipairs(app.worlds()) do
         if w == owner then live = true end
         if w ~= main and not uiWorld then uiWorld = w end
     end
     if handle and not live then discard(false) end
-    if not opened and not pinned and not active then discard(live); return end
+    if not opened and not pinned and not active and not setting("clock",false) then discard(live); return end
     local w, h = gui.resolution()
     if live and owner ~= main and not dirty and lastW == w and lastH == h then return end
     discard(live)
@@ -347,19 +435,22 @@ local function draw()
     owner, handle = uiWorld, world.create_screen_gui(uiWorld,"scale",1,1)
     if not handle then return end
     lastW, lastH = w, h
-    local scale = math.min(w/1920,h/1080) * (compact and 0.82 or 1)
+    local scale = setting("scale",100)/100 * math.min(w/1920,h/1080) * (compact and 0.82 or 1)
     local x, y = 44*scale, h-70*scale
     local function box(a,b,width,height,c)
         gui.rect(handle,sr.Vector3(x+a*scale,y-(b+height)*scale,80),
                  sr.Vector2(width*scale,height*scale),c)
     end
     local white, muted = sr.Color(255,248,246,243), sr.Color(255,182,190,205)
-    local red, dark = sr.Color(255,228,61,58), sr.Color(239,16,18,23)
+    local theme=({{228,61,58},{246,156,31},{59,188,243},{181,108,246}})[setting("theme",1)]
+    local red,dark=sr.Color(255,unpack(theme)),sr.Color(math.floor(setting("alpha",94)*2.55),16,18,23)
     local function label(a,b,text,color,size)
         gui.text(handle,text,font,(size or 20)*scale,font,
                  sr.Vector3(x+a*scale,y-b*scale,90),color or white)
     end
-    local clock = string.format("%02d:%02d",math.floor(elapsed/60),math.floor(elapsed)%60)
+    local duration=setting("timer",0)*60
+    local seconds=duration>0 and math.max(0,math.ceil(duration-elapsed)) or math.floor(elapsed)
+    local clock=string.format("%02d:%02d",math.floor(seconds/60),seconds%60)
     local plan = plans[profile]
     hits={}
     local function hit(a,b,width,height,fn,i)
@@ -367,7 +458,7 @@ local function draw()
     end
     local yellow=sr.Color(255,255,207,72)
     local tile=sr.Color(255,38,39,46)
-    local crimson=sr.Color(255,154,25,43)
+    local crimson=sr.Color(255,math.floor(theme[1]*0.65),math.floor(theme[2]*0.55),math.floor(theme[3]*0.65))
     local function button(a,b,width,text,fn,on,i)
         box(a,b,width,36,on and crimson or tile)
         label(a+12,b+25,text,white,18)
@@ -394,10 +485,18 @@ local function draw()
         if t[1]==2 or t[1]==3 then stroke(-d/2,-d/2,d,d) end
     end
     if not opened then
-        if active then
+        local corner=setting("corner",1)
+        if corner%2==0 then x=w-590*scale end
+        if corner>2 then y=(pinned and 420 or 100)*scale end
+        if active and not hidden then
             local t=reticles[active]
             local s=math.min(w/1920,h/1080)
             reticle(t,w/2+t[7]*s,h/2+t[8]*s,s)
+        end
+        if setting("clock",false) and not pinned then
+            if corner%2==0 then x=w-185*scale end
+            box(0,0,148,56,dark)
+            label(22,39,clock,seconds==0 and duration>0 and red or white,26)
         end
         if pinned then
             box(0,0,550,378,dark)
@@ -418,7 +517,8 @@ local function draw()
     box(0,0,1740,5,crimson)
     label(32,56,"HELLFORGE",white,31)
     label(225,56,"EXPANSION",red,31)
-    label(443,55,"ARSENAL   /   0.2.0",muted,18)
+    label(443,55,"ARSENAL   /   0.3.0",muted,18)
+    button(659,25,208,"Changed settings",changedWorkspace,review)
     label(890,52,clock..(running and "  RUN" or "  STOP"),muted,18)
     button(1100,25,165,"Plans   0"..profile,function() selectMode(3) end,mode==3)
     button(1275,25,135,"Back",function() focused=false end)
@@ -426,18 +526,36 @@ local function draw()
     button(1650,25,56,"X",function() opened=false end)
     for i,title in ipairs(tabs) do button(32+(i-1)*240,91,228,title,function() selectMode(i) end,i==mode) end
     label(790,117,"Tab   Workspace",muted,18)
-    label(1210,117,mode==2 and "Mod Options Menu" or searching and ("Search   "..query) or "F9   Search equipment",muted,18)
+    label(1210,117,searching and ("Search   "..query) or mode==2 and "F9   Search mod settings" or "F9   Search equipment",muted,18)
     box(32,147,1674,2,crimson)
     local entries=mode==2 and mods or groups[group][2]
     local pos=mode==2 and modIndex or index
     label(32,193,mode==2 and "SOURCE" or "CATEGORY",red,19)
-    label(315,193,mode==2 and "INSTALLED MODS" or "EQUIPMENT",red,19)
+    label(315,193,mode==2 and (review and "CHANGED" or "INSTALLED MODS") or "EQUIPMENT",red,19)
     label(644,193,#entries>0 and (pos.." / "..#entries) or "0",muted,18)
     if mode==2 then label(36,245,"Lua options",white,20)
     else
         for g,section in ipairs(groups) do
             button(32,213+(g-1)*49,252,section[1],function() category(g) end,g==group)
         end
+    end
+    if mode~=3 then
+        button(32, mode==2 and 294 or 710,252,"F1   Preset  0"..slot,function() slot=slot%6+1 end)
+        local y0=mode==2 and 338 or 752
+        button(32,y0,122,"F2  Load",function() command(preset,false) end)
+        button(162,y0,122,"F3  Save",function() command(preset,true) end)
+    end
+    if mode==2 then
+        button(32,400,252,"End   Changed fields",nextChanged)
+        button(32,446,252,"F11   Export log",function() command(export) end)
+        button(32,492,252,"F6    Reset section",function() for i=1,#rows() do change(i,0) end end)
+        button(32,548,252,"Interface",function()
+            if not canLeave() then return end
+            selectMode(2)
+            for n,g in ipairs(mods) do if g[1]=="HFE / Interface" then selectItem(n); return end end
+            status="Interface not registered"
+        end)
+        button(32,594,252,"Camera status",function() status=cameraStatus end)
     end
     local first=math.max(1,math.min(pos-5,#entries-11))
     for i=first,math.min(#entries,first+11) do
@@ -470,7 +588,9 @@ local function draw()
             label(801,top+27,o.label:sub(1,32),white,18)
             hit(790,top,405,40,function() field=i; focused=true end,i)
             button(1204,top,42,"-",function() change(i,-1) end,false,i)
-            label(1262,top+26,formatted(o,v):sub(1,21),accent,18)
+            local shown=typed and field==i and (typed.."_") or formatted(o,v)
+            label(1262,top+26,shown:sub(1,21),accent,18)
+            hit(1248,top,265,40,function() startEdit(i) end,i)
             button(1520,top,42,"+",function() change(i,1) end,false,i)
             button(1573,top,130,"Reset",function() change(i,0) end,false,i)
         end
@@ -488,12 +608,13 @@ local function draw()
             local o=options[field]
             label(795,687,o.label:sub(1,60),red,19)
             label(795,724,(o.description or "Uses the installed mod's own setting."):sub(1,74),muted,18)
-            label(795,766,"Field "..field.." / "..#options.."     Home  Reset field",muted,18)
+            label(795,766,selected[1]=="HFE / Camera" and cameraStatus or
+                ("Field "..field.." / "..#options.."     Insert  Type     Home  Reset field"),muted,18)
         end
     end
     box(32,814,1674,2,tile)
     label(34,858,status:sub(1,86),count()>0 and yellow or white,19)
-    if mode~=3 then
+    if mode~=3 and selected then
         button(1270,831,182,"Discard   Del",clear)
         button(1464,831,242,"Apply ("..count()..")   F10",apply,true)
     end
@@ -503,8 +624,17 @@ end
 local previous = update
 local function tick(dt)
     input()
-    if running then elapsed = elapsed + math.max(0,tonumber(dt) or 0) end
-    if math.floor(elapsed) ~= lastTime then lastTime = math.floor(elapsed); if opened or pinned then dirty = true end end
+    if active and not opened and setting("hide",false) and sr.Mouse then
+        local ok,v=pcall(function() return sr.Mouse.button(sr.Mouse.button_id("right")) end)
+        local hide=ok and (v==true or (tonumber(v) or 0)>0.5)
+        if hide~=hidden then hidden=hide; dirty=true end
+    elseif hidden then hidden=false; dirty=true end
+    if running then
+        elapsed=elapsed+math.max(0,tonumber(dt) or 0)
+        local limit=setting("timer",0)*60
+        if limit>0 and elapsed>=limit then elapsed,running=limit,false; dirty=true end
+    end
+    if math.floor(elapsed) ~= lastTime then lastTime = math.floor(elapsed); if opened or pinned or setting("clock",false) then dirty = true end end
     draw()
 end
 local enabled = true
