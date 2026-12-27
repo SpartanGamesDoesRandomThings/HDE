@@ -10,13 +10,16 @@ using System.Threading;
 using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("HDE")]
 [assembly: AssemblyProduct("HDE")]
-[assembly: AssemblyVersion("0.1.1.0")]
-[assembly: AssemblyInformationalVersion("0.1.1")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyInformationalVersion("0.2.0")]
 public class App:Form{
  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,int vk);
  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};
  Log log=new Log{source="Waiting for launch"};
+ int current,target,remaining;
+ bool reverse,stepping;
+ Stopwatch age=new Stopwatch();
  int pid,seconds,nextSample,refMode=850,tab;
  bool busy,armed,updating,waiting,exited;
  volatile bool cancel;
@@ -29,14 +32,14 @@ public class App:Form{
  class Hit{public Rectangle R;public Action Click;}
  readonly List<Hit> hits=new List<Hit>();
  public App(){
-  Text="HDE   /   Stalwart research"; AutoScaleMode=AutoScaleMode.None;
+  Text="HDE   /   Stalwart controls"; AutoScaleMode=AutoScaleMode.None;
   ClientSize=new Size(920,664); FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
   StartPosition=FormStartPosition.CenterScreen; DoubleBuffered=true;
   BackColor=Color.FromArgb(18,20,24);
   Shown+=delegate{log.CheckInstall();Poll();timer.Tick+=delegate{Poll();};timer.Start();};
   FormClosing+=delegate(object s,FormClosingEventArgs e){
    if(updating){e.Cancel=true;return;}
-   cancel=true;if(armed)UnregisterHotKey(Handle,105);
+   cancel=true;Disarm();
   };
  }
  [STAThread]
@@ -61,6 +64,7 @@ public class App:Form{
   Invalidate();
  }
  void Poll(){
+  if(remaining>0 && age.ElapsedMilliseconds>=30000){StopRate();message="F9 expired. Check the current rate before retrying.";}
   try{
    Process[] games=Process.GetProcessesByName("helldivers2");
    try{
@@ -84,7 +88,38 @@ public class App:Form{
   }catch(Exception e){if(log.gameState!="Query failed")log.Add("process_query",e.GetType().Name);log.gameState="Query failed";}
   Invalidate();
  }
- void Disarm(){if(armed){UnregisterHotKey(Handle,105);armed=false;}}
+ void StopRate(){
+  if(remaining>0)UnregisterHotKey(Handle,106);
+  stepping=false;remaining=0;current=0;age.Reset();
+ }
+ void Plan(){
+  if(remaining>0){StopRate();message="F9 cancelled.";return;}
+  int count=Rate.Steps(current,target,reverse);
+  if(pid==0||busy||count==0)return;
+  if(!RegisterHotKey(Handle,106,0x4000,(int)Keys.F9)){message="F9 is unavailable. Check other shortcuts.";return;}
+  remaining=count;age=Stopwatch.StartNew();
+  log.Add("rate_requested",current+" to "+target+" RPM, "+count+" steps, reverse="+reverse);
+  message="Return to HD2 with Stalwart equipped. Press F9 once within 30 seconds.";
+ }
+ async void Step(){
+  if(stepping)return;
+  stepping=true;
+  var plan=age;
+  while(remaining>0 && plan==age){
+  string error=Rate.Tap(pid,age);
+  if(error!=null){StopRate();message=error;log.Add("rate_cancelled",error);}
+  else{
+   log.Add("rate_input","F6 sent, game response unverified");
+   if(remaining==1){
+    StopRate();refMode=target;
+    message="Input sent. Check the weapon wheel and select the observed RPM in the Current row.";
+   }else{remaining--;await System.Threading.Tasks.Task.Delay(260);}
+  }
+  if(IsDisposed)return;
+  }
+  Invalidate();
+ }
+ void Disarm(){StopRate();if(armed){UnregisterHotKey(Handle,105);armed=false;}}
  void Arm(){
   if(pid==0)return;
   if(armed){Disarm();message="F8 released.";return;}
@@ -92,11 +127,12 @@ public class App:Form{
   message=armed?"F8 armed. Press it in HD2, then fire continuously for 4–5 seconds.":"F8 unavailable. Use delayed capture.";
  }
  protected override void WndProc(ref Message m){
+  if(m.Msg==0x312 && m.WParam.ToInt32()==106 && remaining>0){Step();return;}
   if(m.Msg==0x312 && m.WParam.ToInt32()==105 && armed){CaptureBurst(0);return;}
   base.WndProc(ref m);
  }
  void CaptureBurst(int delay){
-  if(pid==0||busy)return;
+  if(pid==0||busy||remaining>0)return;
   int game=pid,mode=refMode;cancel=false;busy=true;
   log.Add("trial_requested","User reference "+mode+" RPM, delay "+delay+" s");
   message=delay>0?"Return to HD2. Capture starts in 5 seconds and lasts 6 seconds.":"Measuring HD2 playback peaks for 6 seconds...";
@@ -181,15 +217,33 @@ public class App:Form{
   canvas=g;g.Clear(BackColor);g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   Box(0,0,920,4,red);
   for(int i=0;i<3;i++)using(var b=new SolidBrush(red))g.FillPolygon(b,new[]{new Point(34+i*12,50),new Point(44+i*12,22),new Point(52+i*12,22),new Point(42+i*12,50)});
-  Txt("HDE",84,15,105,31,paper,true);Txt("STALWART   /   0.1.1",183,28,270,14,sub,true);
+  Txt("HDE",84,15,105,31,paper,true);Txt("STALWART   /   0.2.0",183,28,270,14,sub,true);
   Btn(pid!=0?"HD2 running":waiting?"Opening Steam...":"Launch HD2",694,17,192,Launch,true,pid==0&&!waiting&&!busy);
-  string[] tabs={"Stalwart test","Diagnostics","Updates & removal"};
-  for(int i=0;i<3;i++){int id=i,x=34+i*201;Txt(tabs[i],x,84,194,16,i==tab?paper:sub,true);
-   if(tab==i)Box(x,116,176,3,red);hits.Add(new Hit{R=new Rectangle(x,74,190,44),Click=delegate{tab=id;}});}
+  string[] tabs={"Stalwart control","Burst test","Diagnostics","Updates & removal"};
+  for(int i=0;i<4;i++){int id=i,x=34+i*216;Txt(tabs[i],x,84,194,16,i==tab?paper:sub,true);
+   if(tab==i)Box(x,116,176,3,red);hits.Add(new Hit{R=new Rectangle(x,74,190,44),Click=delegate{if(id!=0&&remaining>0){StopRate();message="F9 cancelled.";}tab=id;}});}
   Box(34,119,852,1,line);
   Metric(34,"GAME STATUS",log.gameState);Metric(325,"STEAM BUILD",log.build);Metric(616,"SESSION TIME",clock);
   Box(34,250,852,280,panel);
   if(tab==0){
+   Txt("M-105 Stalwart",54,263,510,25,paper,true);
+   Txt("STOCK RATES   /   EXPERIMENTAL",560,272,310,14,red,true);
+   Txt("In HD2, bind F6 to the quick weapon function that cycles RPM. Test F6 first.",54,302,816,16,paper);
+   Txt("Select the rate you see on the weapon wheel and the rate you want.",54,327,816,15,sub);
+   Txt("Current",54,367,110,16,sub,true);Txt("Target",54,419,110,16,sub,true);
+   int left=165;
+   foreach(int value in new[]{700,850,1150}){
+    int rpm=value;
+    Btn(rpm+" RPM",left,357,123,delegate{current=rpm;log.Add("rate_observed","User reported "+rpm+" RPM");message="Current rate recorded from your selection.";},current==rpm,remaining==0);
+    Btn(rpm+" RPM",left,409,123,delegate{target=rpm;},target==rpm,remaining==0);
+    left+=135;
+   }
+   int count=Rate.Steps(current,target,reverse);
+   Btn(reverse?"F6 order   1150 > 850 > 700":"F6 order   700 > 850 > 1150",583,357,280,delegate{reverse=!reverse;},false,remaining==0);
+   Btn(remaining>0?"Cancel F9   /   "+(30-age.ElapsedMilliseconds/1000)+" s":count==0?"Arm F9":"Arm F9   /   "+count+" step"+(count==1?"":"s"),583,409,280,Plan,true,remaining>0||(pid!=0&&!busy&&count>0));
+   Txt(remaining>0?"F9 armed   /   "+remaining+" step(s). Press F9 once with the Stalwart equipped.":"Click the order to reverse it if F6 cycles the other way. Arm F9 and return to HD2.",54,464,815,15,paper);
+   Txt("F9 sends one or two F6 taps. Verify in game. HDE cannot identify the equipped weapon.",54,490,818,15,sub);
+  }else if(tab==1){
    Txt("M-105 Stalwart",54,266,510,25,paper,true);
    Txt("RESEARCH ONLY",670,275,205,14,red,true);
    Txt("Choose the matching rate in the game. These labels do not change the weapon.",54,310,816,16,sub);
@@ -202,7 +256,7 @@ public class App:Form{
    Btn("Capture after 5 s",222,472,209,delegate{CaptureBurst(5);},false,pid!=0&&!busy);
    var stats=TrialSummary.For(log.bursts,refMode);
    Txt(refMode+" RPM    "+stats.estimated+" estimates    "+stats.unresolved+" unclear",511,484,350,15,sub);
-  }else if(tab==1){
+  }else if(tab==2){
    Txt("Session timeline",54,266,400,24,paper,true);
    Txt(log.samples.Count+" performance samples",590,273,265,15,sub);
    int start=Math.Max(0,log.events.Count-6);
