@@ -71,19 +71,210 @@ local function findNext(skip)
     return false
 end
 
+-- Reticles are selected manually. Never infer which weapon is equipped.
+local definitions = {
+    {label="Style",choices={"Cross","Dot","Cross + dot","Corners"},default=3},
+    {label="Colour",choices={"White","Crimson","Lime","Cyan","Amber"},default=1},
+    {label="Arm length",min=2,max=30,default=10},
+    {label="Centre gap",min=0,max=25,default=5},
+    {label="Thickness",min=1,max=6,default=2},
+    {label="Opacity (%)",min=10,max=100,step=5,default=95},
+    {label="Horizontal offset",min=-80,max=80,default=0},
+    {label="Vertical offset",min=-80,max=80,default=0}
+}
+local function clamp(v,a,b) return math.min(b,math.max(a,v)) end
+local function defaults()
+    local t={}
+    for i,o in ipairs(definitions) do t[i]=o.default end
+    return t
+end
+local reticles, active = {}, nil
+local config = path and path:gsub("v1.txt$","reticles_v1.txt")
+local function readStyles()
+    local file=assert(io.open(config,"r"))
+    for line in file:lines() do
+        local key,values=line:match("^(%d+:%d+)|(.+)$")
+        if key then
+            local row=defaults()
+            local n=0
+            for value in values:gmatch("[^,]+") do
+                n=n+1
+                local o=definitions[n]
+                if o and tonumber(value) then
+                    row[n]=clamp(math.floor(tonumber(value)),o.min or 1,o.max or #o.choices)
+                end
+            end
+            reticles[key]=row
+        elseif line:match("^active=") then active=line:match("^active=(%d+:%d+)$") end
+    end
+    file:close()
+    if not reticles[active] then active=nil end
+end
+if config then pcall(readStyles) end
+local function saveStyles()
+    local file=assert(io.open(config,"w"))
+    assert(file:write("active="..(active or "").."\n"))
+    for key,t in pairs(reticles) do assert(file:write(key.."|"..table.concat(t,",").."\n")) end
+    assert(file:close())
+end
+
+local mode, focused, field, modIndex = 1,false,1,1
+local tabs={"Reticles","Mod options","Loadout plans"}
+local mods, hits = {}, {}
+local pending, target = {}, nil
+local function key() return group..":"..index end
+local function rows()
+    if mode==1 then return definitions end
+    if mode==2 and mods[modIndex] then return mods[modIndex][2] end
+    return {}
+end
+local function current(i)
+    if mode==1 then return (reticles[key()] or defaults())[i] end
+    return HFEOptions.get(rows()[i].id)
+end
+local function value(i)
+    if pending[i] then return pending[i].value end
+    return current(i)
+end
+local function formatted(o,v)
+    if o.choices then return tostring(o.choices[v] or "?") end
+    if o.kind=="toggle" then return v and "On" or "Off" end
+    return tostring(v)
+end
+local function count()
+    local n=target~=nil and 1 or 0
+    for _ in pairs(pending) do n=n+1 end
+    return n
+end
+local function clear()
+    pending,target={},nil
+    status="Edits discarded"
+    dirty=true
+end
+local function canLeave()
+    if count()==0 then return true end
+    status="Apply or discard pending edits first"
+    dirty=true
+    return false
+end
+local function change(i,d)
+    local o=rows()[i]
+    if not o then return end
+    focused,field,dirty=true,i,true
+    local v=value(i)
+    if d==0 then v=o.default
+    elseif o.kind=="toggle" then v=not v
+    elseif o.choices then v=(v-1+d)%#o.choices+1
+    else
+        v=clamp(v+d*(o.step or 1),o.min,o.max)
+        v=tonumber(string.format("%."..(o.decimals or 0).."f",v))
+    end
+    local original=current(i)
+    if pending[i] then original=pending[i].original end
+    if v==original then pending[i]=nil else pending[i]={original=original,value=v} end
+    status="Yellow values are pending"
+end
+local function toggle()
+    if mode~=1 then return end
+    if target~=nil then target=nil else target=active==nil end
+    dirty=true
+    status="Apply to update the centre overlay"
+end
+local function apply()
+    dirty=true
+    if mode==1 then
+        if target==false and active~=key() and count()==1 then
+            active,target=nil,nil
+            status=pcall(saveStyles) and "Reticle off" or "Session only. Save failed."
+            return
+        end
+        local t=defaults()
+        for i=1,#definitions do t[i]=value(i) end
+        reticles[key()]=t
+        if target==false then active=nil else active=key() end
+        pending,target={},nil
+        status=pcall(saveStyles) and (active and "Reticle active. F7 to view." or "Reticle off") or "Applied for this session only. Save failed."
+    elseif mode==2 then
+        local n,err=0,nil
+        for i,o in ipairs(rows()) do
+            local edit=pending[i]
+            if edit then
+                local ran,ok,why=pcall(HFEOptions.apply,o.id,edit.original,edit.value)
+                if ran and ok then pending[i]=nil; n=n+1
+                else err=ran and why or "Option error"; break end
+            end
+        end
+        status=err or ("Loader accepted "..n.." settings. Timing depends on the mod.")
+    end
+end
+local function selectMode(m)
+    if not canLeave() then return end
+    mode,focused,field,searching,dirty=m,false,1,false,true
+    if m==2 then
+        mods=HFEOptions and HFEOptions.list() or {}
+        modIndex=1
+        status="Only options registered by installed Lua mods appear here"
+    elseif m==1 then status="Apply activates this preset. Weapon selection is manual."
+    else status="Planning only  /  Equip gear manually" end
+end
+selectMode(1)
+local function selectItem(n)
+    if not canLeave() then return end
+    if mode==2 then modIndex=n else index=n end
+    if mode==1 then status="Apply activates this preset. Weapon selection is manual." end
+    focused,field,dirty=false,1,true
+end
+local function category(n)
+    if mode==2 or not canLeave() then return end
+    group=n
+    selectItem(1)
+end
+local function mouse()
+    local m=sr.Mouse
+    if not m or type(sr.Vector3)~="table" then return false end
+    local right=m.pressed(m.button_id("right"))
+    if not right and not m.pressed(m.button_id("left")) then return false end
+    local p=m.axis(m.axis_id("cursor"))
+    local x,y=sr.Vector3.x(p),sr.Vector3.y(p)
+    for _,r in ipairs(hits) do
+        if x>=r[1] and x<=r[3] and y>=r[2] and y<=r[4] then
+            if right then
+                if r[6] then change(r[6],0) end
+            else r[5]() end
+            dirty=true
+            return true
+        end
+    end
+    return false
+end
 local function input()
-    if pressed("f7") then opened = not opened; dirty = true; return end
+    if pressed("f7") then
+        opened,dirty=not opened,true
+        if opened and mode==2 and count()==0 then selectMode(2) end
+        return
+    end
     if not opened then return end
+    if not searching then
+        local ok,clicked=pcall(mouse)
+        if ok and clicked then return end
+        if pressed("tab") then selectMode(mode%3+1); return end
+        if pressed("f10") then apply(); return end
+        if pressed("delete") then clear(); return end
+        if pressed("f8") then toggle(); return end
+        if pressed("f9") and (mode==2 or not canLeave()) then return end
+    end
     if pressed("f9") then
+        if mode==2 then return end
         searching, query, dirty = not searching, "", true
-        status = "Planning only  /  Equip gear manually"
+        focused=false
+        status = "Search equipment by name"
         return
     end
     if searching then
         local before = query
         if pressed("enter") or pressed("return") then
             searching, dirty = false, true
-            status = "Planning only  /  Equip gear manually"
+            status = "Search equipment by name"
             return
         elseif pressed("backspace") then query = query:sub(1,-2)
         elseif pressed("space") then query = query.." "
@@ -100,21 +291,33 @@ local function input()
         end
         return
     end
-    local items = groups[group][2]
-    if pressed("left") or pressed("right") then
-        group = (group - 1 + (pressed("right") and 1 or -1)) % #groups + 1
-        index = 1
-    elseif pressed("up") then index = (index - 2) % #items + 1
-    elseif pressed("down") then index = index % #items + 1
-    elseif pressed("page up") then index = math.max(1,index-7)
-    elseif pressed("page down") then index = math.min(#items,index+7)
+    local enter=pressed("enter") or pressed("return")
+    local delta=pressed("down") and 1 or pressed("up") and -1 or 0
+    local step=pressed("right") and 1 or pressed("left") and -1 or 0
+    local page=pressed("page down") and 1 or pressed("page up") and -1 or 0
+    if focused then
+        local n=#rows()
+        if enter or pressed("backspace") then focused=false
+        elseif step~=0 then change(field,step)
+        elseif pressed("home") then change(field,0)
+        elseif delta~=0 or page~=0 then field=clamp(field+delta+page*8,1,n)
+        else return end
+    elseif mode==2 then
+        if #mods==0 then return end
+        if enter then focused=true
+        elseif delta~=0 or page~=0 then selectItem(clamp(modIndex+delta+page*7,1,#mods))
+        else return end
+    elseif step~=0 then category((group-1+step)%#groups+1)
+    elseif delta~=0 then selectItem((index-1+delta)%#groups[group][2]+1)
+    elseif page~=0 then selectItem(clamp(index+page*7,1,#groups[group][2]))
+    elseif enter and mode==1 then focused=true
     elseif pressed("f2") then profile = profile % 3 + 1
     elseif pressed("f3") then pinned = not pinned
     elseif pressed("f4") then compact = not compact
     elseif pressed("f5") then running = not running
     elseif pressed("f6") then elapsed = 0; running = false
     elseif pressed("enter") or pressed("return") then
-        local name = items[index][1]
+        local name = groups[group][2][index][1]
         if plans[profile][group] == name then plans[profile][group] = nil
         else plans[profile][group] = name end
         status = pcall(save) and "Plan saved locally  /  Equip gear manually" or "Session only  /  Unable to save plan"
@@ -129,19 +332,19 @@ end
 
 local font = "core/performance_hud/debug"
 local function draw()
-    if not opened and not pinned and not handle then return end
-    local main, target, live = app.main_world(), nil, false
+    if not opened and not pinned and not active and not handle then return end
+    local main, uiWorld, live = app.main_world(), nil, false
     for _, w in ipairs(app.worlds()) do
         if w == owner then live = true end
-        if w ~= main and not target then target = w end
+        if w ~= main and not uiWorld then uiWorld = w end
     end
     if handle and not live then discard(false) end
-    if not opened and not pinned then discard(live); return end
+    if not opened and not pinned and not active then discard(live); return end
     local w, h = gui.resolution()
     if live and owner ~= main and not dirty and lastW == w and lastH == h then return end
     discard(live)
-    if not target then return end
-    owner, handle = target, world.create_screen_gui(target,"scale",1,1)
+    if not uiWorld then return end
+    owner, handle = uiWorld, world.create_screen_gui(uiWorld,"scale",1,1)
     if not handle then return end
     lastW, lastH = w, h
     local scale = math.min(w/1920,h/1080) * (compact and 0.82 or 1)
@@ -158,40 +361,150 @@ local function draw()
     end
     local clock = string.format("%02d:%02d",math.floor(elapsed/60),math.floor(elapsed)%60)
     local plan = plans[profile]
-    box(0,0,opened and 1120 or 550,opened and 622 or 378,dark)
-    box(0,0,6,opened and 622 or 378,red)
-    label(24,42,"HFE  /  ARSENAL",red,29)
-    label(320,40,clock .. (running and "  RUN" or "  STOP"),white,22)
-    local col = opened and 584 or 24
-    label(col,89,"LOADOUT  0"..profile,red,22)
-    for g, section in ipairs(groups) do
-        label(col,96+g*26,section[1],muted,16)
-        label(col+137,96+g*26,(plan[g] or "-"):sub(1,33),white,17)
+    hits={}
+    local function hit(a,b,width,height,fn,i)
+        hits[#hits+1]={x+a*scale,y-(b+height)*scale,x+(a+width)*scale,y-b*scale,fn,i}
     end
-    if opened then
-        local title, items = groups[group][1], groups[group][2]
-        label(24,89,title.."    "..index.." / "..#items,white,22)
-        local first = math.max(1,math.min(index-3,#items-6))
-        for i=first,math.min(#items,first+6) do
-            local line = 130+(i-first)*36
-            if index==i then box(18,line-25,536,33,sr.Color(255,142,34,39)) end
-            label(28,line,(items[i][1]==plan[group] and "+ " or "  ")..items[i][1]:sub(1,42),white,19)
+    local yellow=sr.Color(255,255,207,72)
+    local tile=sr.Color(255,38,39,46)
+    local crimson=sr.Color(255,154,25,43)
+    local function button(a,b,width,text,fn,on,i)
+        box(a,b,width,36,on and crimson or tile)
+        label(a+12,b+25,text,white,18)
+        hit(a,b,width,36,fn,i)
+    end
+    local function reticle(t,cx,cy,s)
+        local rgb=({{255,255,255},{255,54,73},{139,255,45},{42,228,255},{255,190,23}})[t[2]]
+        local c=sr.Color(math.floor(t[6]*255/100),unpack(rgb))
+        local function stroke(a,b,l,r)
+            gui.rect(handle,sr.Vector3(cx+a*s,cy+b*s,86),sr.Vector2(l*s,r*s),c)
         end
-        label(24,383,items[index][1]:sub(1,56).."  "..items[index][2]:sub(1,26),white,20)
-        label(24,414,"HFE reference   "..items[index][3]:sub(1,79),muted,17)
-        label(24,459,searching and ("Search: "..query.."  /  "..status.."  /  Down next, Enter exit") or status,red,19)
-        label(24,505,"Left/Right  Category     Up/Down  Item     PgUp/PgDn  Scroll     Enter  Pick/Clear",white,18)
-        label(24,546,"F2  Plan     F3  Pin HUD: "..(pinned and "ON" or "OFF").."     F4  Scale     F5  Start/Pause     F6  Reset clock",white,18)
-        label(24,590,"F7  Close   /   F9  Search   /   HFE 0.9.5 catalog     /     Game input stays active",muted,17)
+        local l,g,d=t[3],t[4],t[5]
+        if t[1]==4 then
+            for _,a in ipairs({-1,1}) do
+                for _,b in ipairs({-1,1}) do
+                    stroke(a*g+(a<0 and -l or 0),b*(g+l)-d/2,l,d)
+                    stroke(a*(g+l)-d/2,b*g+(b<0 and -l or 0),d,l)
+                end
+            end
+        elseif t[1]~=2 then
+            stroke(-g-l,-d/2,l,d); stroke(g,-d/2,l,d)
+            stroke(-d/2,g,d,l); stroke(-d/2,-g-l,d,l)
+        end
+        if t[1]==2 or t[1]==3 then stroke(-d/2,-d/2,d,d) end
     end
-    dirty = false
+    if not opened then
+        if active then
+            local t=reticles[active]
+            local s=math.min(w/1920,h/1080)
+            reticle(t,w/2+t[7]*s,h/2+t[8]*s,s)
+        end
+        if pinned then
+            box(0,0,550,378,dark)
+            label(24,42,"HELLFORGE",white,26)
+            label(195,42,"EXPANSION",red,26)
+            label(390,42,clock)
+            label(24,89,"LOADOUT  0"..profile,red,22)
+            for g,section in ipairs(groups) do
+                label(24,96+g*26,section[1],muted,16)
+                label(161,96+g*26,(plan[g] or "-"):sub(1,33),white,17)
+            end
+        end
+        dirty=false
+        return
+    end
+    x,y=(w-1740*scale)/2,(h+948*scale)/2
+    box(0,0,1740,948,dark)
+    box(0,0,1740,5,crimson)
+    label(32,56,"HELLFORGE",white,31)
+    label(225,56,"EXPANSION",red,31)
+    label(443,55,"ARSENAL   /   0.2.0",muted,18)
+    label(890,52,clock..(running and "  RUN" or "  STOP"),muted,18)
+    button(1100,25,165,"Plans   0"..profile,function() selectMode(3) end,mode==3)
+    button(1275,25,135,"Back",function() focused=false end)
+    button(1420,25,215,compact and "Scale   82%" or "Scale   100%",function() compact=not compact end)
+    button(1650,25,56,"X",function() opened=false end)
+    for i,title in ipairs(tabs) do button(32+(i-1)*240,91,228,title,function() selectMode(i) end,i==mode) end
+    label(790,117,"Tab   Workspace",muted,18)
+    label(1210,117,mode==2 and "Mod Options Menu" or searching and ("Search   "..query) or "F9   Search equipment",muted,18)
+    box(32,147,1674,2,crimson)
+    local entries=mode==2 and mods or groups[group][2]
+    local pos=mode==2 and modIndex or index
+    label(32,193,mode==2 and "SOURCE" or "CATEGORY",red,19)
+    label(315,193,mode==2 and "INSTALLED MODS" or "EQUIPMENT",red,19)
+    label(644,193,#entries>0 and (pos.." / "..#entries) or "0",muted,18)
+    if mode==2 then label(36,245,"Lua options",white,20)
+    else
+        for g,section in ipairs(groups) do
+            button(32,213+(g-1)*49,252,section[1],function() category(g) end,g==group)
+        end
+    end
+    local first=math.max(1,math.min(pos-5,#entries-11))
+    for i=first,math.min(#entries,first+11) do
+        local title=entries[i][1]
+        button(315,213+(i-first)*44,440,title:sub(1,36),function() selectItem(i) end,i==pos)
+    end
+    label(315,776,focused and "Enter   Return to list" or "Up / Down    PgUp / PgDn",muted,18)
+    local selected=entries[pos]
+    label(792,193,selected and selected[1]:sub(1,56) or "No registered settings",white,23)
+    if mode==3 then
+        label(795,244,"LOADOUT  0"..profile,red,20)
+        for g,section in ipairs(groups) do
+            label(795,250+g*38,section[1],muted,18)
+            label(1010,250+g*38,(plan[g] or "-"):sub(1,55),white,18)
+        end
+        label(795,699,"Enter  Pick / clear    F2  Cycle plan    F3  Pin HUD",white,18)
+        label(795,740,"F5  Start / pause    F6  Reset stopwatch",muted,18)
+    elseif not selected then
+        label(795,258,"No compatible mod has registered editable fields.",muted,20)
+        label(795,302,"Enable a Lua mod that uses Mod Options Menu, then relaunch.",muted,18)
+    else
+        local options=rows()
+        local start=math.max(1,math.min(field-3,#options-7))
+        for i=start,math.min(start+7,#options) do
+            local o=options[i]
+            local top=215+(i-start)*54
+            local v=value(i)
+            local accent=pending[i] and yellow or v~=o.default and red or white
+            box(790,top,405,40,focused and field==i and crimson or tile)
+            label(801,top+27,o.label:sub(1,32),white,18)
+            hit(790,top,405,40,function() field=i; focused=true end,i)
+            button(1204,top,42,"-",function() change(i,-1) end,false,i)
+            label(1262,top+26,formatted(o,v):sub(1,21),accent,18)
+            button(1520,top,42,"+",function() change(i,1) end,false,i)
+            button(1573,top,130,"Reset",function() change(i,0) end,false,i)
+        end
+        if mode==1 then
+            local t={}
+            for i=1,#definitions do t[i]=value(i) end
+            box(791,661,170,130,tile)
+            reticle(t,x+876*scale,y-726*scale,math.min(1.4,58/(t[3]+t[4]+t[5]))*scale)
+            local on=active~=nil
+            if target~=nil then on=target end
+            button(994,666,320,on and "F8   Disable overlay" or "F8   Enable overlay",toggle,on)
+            label(995,742,"Manual screen overlay. Apply selects this preset.",muted,18)
+            label(995,778,"F10  Apply     F7  Close to view     Home  Reset field",muted,18)
+        else
+            local o=options[field]
+            label(795,687,o.label:sub(1,60),red,19)
+            label(795,724,(o.description or "Uses the installed mod's own setting."):sub(1,74),muted,18)
+            label(795,766,"Field "..field.." / "..#options.."     Home  Reset field",muted,18)
+        end
+    end
+    box(32,814,1674,2,tile)
+    label(34,858,status:sub(1,86),count()>0 and yellow or white,19)
+    if mode~=3 then
+        button(1270,831,182,"Discard   Del",clear)
+        button(1464,831,242,"Apply ("..count()..")   F10",apply,true)
+    end
+    label(34,912,"F7  Close     Enter  Edit / back     Up / Down  Select     Left / Right  Adjust     F4  Scale     Game input remains active",muted,18)
+    dirty=false
 end
-
 local previous = update
 local function tick(dt)
     input()
     if running then elapsed = elapsed + math.max(0,tonumber(dt) or 0) end
-    if math.floor(elapsed) ~= lastTime then lastTime = math.floor(elapsed); dirty = true end
+    if math.floor(elapsed) ~= lastTime then lastTime = math.floor(elapsed); if opened or pinned then dirty = true end end
     draw()
 end
 local enabled = true

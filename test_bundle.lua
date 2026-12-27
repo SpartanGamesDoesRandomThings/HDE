@@ -42,10 +42,39 @@ assert(init(42)==42 and init(43)==43)
 assert(logs:find("started 1 of 1 mods",1,true),logs)
 button="f7"
 assert(update(0.016,23)==23)
-assert(label:find("HFE  /  ARSENAL",1,true) and calls==1, logs)
+assert(label:find("HELLFORGE",1,true) and calls==1, logs)
 button=""
 update(0.016)
 button="f7"
 update(0.016)
 assert(label=="")
 print("Bundled loader found HFE, started it once, preserved callbacks and toggled F7")
+local observed={}
+local menu=ModOptionsMenu
+assert(menu.register_option("example.power",{type="slider",mod="Example",label="Power",min=0,max=10,step=0.5,default=1}))
+assert(menu.register_option("example.state",{type="toggle",mod="Example",label="Enabled",default=true}))
+assert(menu.register_option("example.style",{type="choice",mod="Example",label="Style",choices={"A","B"}}))
+assert(menu.on_change("example.power",function(v) observed[#observed+1]=v end))
+local function step(k)
+    button=k
+    update(0.016)
+    return label
+end
+step("f7")
+assert(step("tab"):find("Example"))
+step("enter")
+assert(step("right"):find("Apply (1)",1,true))
+assert(menu.get("example.power")==1)
+step("delete")
+assert(menu.get("example.power")==1)
+step("right"); step("down"); step("left"); step("down"); step("right")
+assert(step("f10"):find("Loader accepted 3"))
+assert(#observed==1 and observed[1]==1.5)
+assert(menu.get("example.state")==false and menu.get("example.style")==2)
+step("up"); step("up"); step("home")
+assert(menu.set("example.power",5))
+assert(step("f10"):find("Changed elsewhere"))
+assert(menu.get("example.power")==5)
+step("delete"); step("home"); step("f10")
+assert(menu.get("example.power")==1 and #observed==2)
+print("Loader sliders, toggles, choices, callbacks, discard, conflict detection and reset passed")

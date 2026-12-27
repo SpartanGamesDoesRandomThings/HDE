@@ -47,6 +47,7 @@ step("f9")
 for c in ("liberator"):gmatch(".") do step(c) end
 assert(step(""):find("Match"))
 step("enter")
+step("tab"); step("tab")
 step("enter")
 assert(saved:find("Liberator"))
 assert(step("f2"):find("LOADOUT  02"))
@@ -64,6 +65,34 @@ assert(step("f7")=="")
 reset()
 loadMod()
 assert(step("f7"):find("Liberator"))
+step("tab"); assert(step("tab"):find("LOADOUT  01"))
 io.open=function() return nil end
 assert(step("enter"):find("Session only"))
 print("F7, paging, search, plans, persistence, stopwatch, HUD, world changes and fallback passed")
+local styles=""
+io.open=function(path,mode)
+    if not path:find("reticles_v1.txt",1,true) then return nil end
+    if mode=="w" then styles="" end
+    return {close=function() return true end,write=function(_,text) styles=styles..text;return true end,
+            lines=function() return styles:gmatch("[^\n]+") end}
+end
+local strokes=0
+stingray.Gui.rect=function(_,pos) if pos[3]==86 then strokes=strokes+1 end end
+reset(); loadMod(); step("f7"); step("enter")
+assert(step("right"):find("Corners"))
+step("delete"); step("left")
+assert(step("f10"):find("Reticle active"))
+assert(styles:find("active=1:1",1,true))
+strokes=0; step("f7"); assert(strokes==1)
+reset(); loadMod(); strokes=0; step(""); assert(strokes==1)
+step("f7")
+local buttons={}
+stingray.Vector3=setmetatable({x=function(v) return v[1] end,y=function(v) return v[2] end},{__call=function(_,...) return {...} end})
+stingray.Mouse={button_id=function(v) return v end,pressed=function(v) return buttons[v] end,
+    axis_id=function() return 0 end,axis=function() return {1620,780} end}
+buttons.left=true
+assert(step(""):find("Apply (1)",1,true))
+buttons.left=false
+step("delete"); step("f8"); assert(step("f10"):find("Reticle off"))
+strokes=0;step("f7");assert(strokes==0)
+print("Reticle preview, mouse edit, save, restore, active overlay and disable passed")

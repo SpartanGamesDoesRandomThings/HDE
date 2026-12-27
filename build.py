@@ -15,7 +15,7 @@ ROOT = "HellForge-Expansion-0.9.5/"
 PATCH = "9ba626afa44a3aa3.patch_0"
 CATEGORIES = "primary secondary throwables boosters perks support backpacks offensive defensive vehicles".split()
 ADDON = "mods/hfe/arsenal"
-OUTPUT = "HFE-Arsenal-0.1.0.zip"
+OUTPUT = "HFE-Arsenal-0.2.0-addon.zip"
 
 
 def resource_id(name):
