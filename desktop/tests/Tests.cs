@@ -1,55 +1,65 @@
 using System;
-using System.Drawing;
 using System.IO;
-using System.Collections.Generic;
-using System.Runtime.Serialization.Json;
-using System.Diagnostics;
-class Test{
- static void Assert(bool p){if(!p)throw new Exception("Test failed");}
- static void Main(){
-  Console.WriteLine(FileVersionInfo.GetVersionInfo("HDE.exe").ProductVersion);
-  foreach(int speed in new[]{700,850,1150,500,425,350,0,-1}){
-   var rnd=new Random(999);
-   var frames=new List<PointSample>();
-   for(int t=0;t<6000;t+=3+rnd.Next(3)){
-    int tick=t/10*10;
-    int v=speed<0?rnd.Next(700):0;
-    if(speed>0&&t>300&&t<5400)v=(int)(730*Math.Exp(-(tick%(60000.0/speed))/21))+rnd.Next(65);
-    frames.Add(new PointSample(t,v));
-   }
-   var result=Burst.Analyze(frames);Console.WriteLine(speed+" -> "+result.estimatedRpm+" "+result.result+" score "+result.score+" gap "+result.gap);
-   Assert(result.nearestMode==(speed>=560?speed:0));
-   if(speed<560)Assert(result.estimatedRpm==0);
-   if(speed==850){
-    frames.RemoveAll(pt=>pt.ms>2400 && pt.ms<2600);
-    var broken=Burst.Analyze(frames);
-    Assert(broken.estimatedRpm==0&&broken.maxSampleGapMs>=200);
-   }
+using System.Linq;
+using System.Text;
+class Tests{
+ static void Check(bool b,string name){if(!b)throw new Exception(name);}
+ static MemoryStream From(string text){return new MemoryStream(Encoding.UTF8.GetBytes(text));}
+ static void Main(string[] args){
+  var db=new Catalog();
+  string prefix="F8|weapons|M-105 Stalwart|",cap=prefix+"weapon.capacity";
+  Console.WriteLine(db.rows.Count+" fields "+db.sh.Count+" links");
+  Check(db.sh["A6A735ACCB4A327F capacity"]==cap,"carried");
+  Check(!db.sh.ContainsKey("B43235DBD493750C capacity"),"mounted");
+  Check(!Catalog.Valid(db.rows[cap],2048)&&!Catalog.Valid(db.rows[cap],-1)&&!Catalog.Valid(db.rows[cap],3.1),"range");
+  Console.WriteLine(db.Import(From("name alpha\nA6A735ACCB4A327F capacity 400 # comment\nA6A735ACCB4A327F one_handed 1\nA6A735ACCB4A327F capacity NaN\n"),true));
+  Check(db.draft.Count==2&&db.draft[cap]==400,"import");
+  foreach(bool txt in new[]{true,false}){
+   var m=new MemoryStream();Check(db.Save(m,txt)==2,"save");m.Position=0;db.draft.Clear();db.Import(m,txt);
+   Check(db.draft[cap]==400&&db.draft.Count==2,"reload");
   }
-  int[] modes={700,850,1150};
-  for(int i=0;i<3;i++)for(int j=0;j<3;j++)foreach(bool rev in new[]{true,false}){
-   int steps=Rate.Steps(modes[i],modes[j],rev);
-   Assert(steps>=0 && steps<=2 && (i+3+(rev?-steps:steps))%3==j);
+  db.Import(From("0123456789ABCDEF health 21.5"),true);
+  Check(db.draft.Count==3,"SHODAN only");
+  var partial=new MemoryStream();Check(db.Save(partial,false)==2,"no false HFE conversion");
+  db.draft.Remove("SSEO|0123456789ABCDEF|health");
+  var c=Catalog.Read<Capture>(From("{\"schema\":\"hfe.session.events.v2\",\"events\":[{\"seq\":1,\"kind\":\"tuner_readback\",\"id\":\"test\",\"requested_value\":400,\"observed_value\":250,\"status\":\"mismatch\"}]}"));
+  db.Observe(c,"test");Check(db.last["test"].observed_value==250,"actual");
+  try{db.Observe(new Capture(),"bad");throw new Exception("invalid accepted");}catch(InvalidDataException){}
+  Check(db.last.Count==1,"keep prior");
+  var audit=new Audit();string tmp=Path.GetTempFileName();
+  File.WriteAllText(tmp,"{\"schema\":\"hfe.research.audit.v2\",\"rows\":[{\"id\":\"a\",\"observed_value\":7}]}");
+  Check(!audit.Tail(tmp),"partial line");
+  File.AppendAllText(tmp,"\n");Check(audit.Tail(tmp)&&audit.latest["a"].observed_value==7&&!audit.Tail(tmp),"tail once");
+  File.Delete(tmp);
+  if(args.Length>0){
+   audit=Audit.Archive(args[0]);
+   Console.WriteLine(audit.pages+" pages, "+audit.latest.Count+" audit fields, "+audit.requests.Count+" requests");
+   Check(audit.requests.Any(x=>x.id==cap&&x.observed_value==400),"capacity audit");
+   var extra=Catalog.ExtraFields(args[0]);
+   Console.WriteLine(extra.Count+" unique archive IDs, "+extra.Keys.Count(k=>!db.rows.ContainsKey(k))+" additional");
+   Console.WriteLine(db.Observe(Catalog.Load(args[0]),"HFE archive"));
+   Console.WriteLine(db.last.Keys.Count(k=>db.rows.ContainsKey(k))+" known / "+db.last.Count);
+   Check(db.last.Keys.All(k=>extra.ContainsKey(k)||db.rows.ContainsKey(k)),"archive mappings");
+   Check(db.last[cap].observed_value==400&&db.last[cap].first_pre_edit_effective==250,"archive");
+   Check(db.history.Count(x=>x.status=="mismatch")==1,"mismatch");
   }
-  Assert(Rate.Steps(0,700,false)==0 && Rate.Steps(700,800,true)==0);
-  Assert(Rate.Allowed(5,5,false,false)&&!Rate.Allowed(5,6,false,false)&&!Rate.Allowed(0,0,false,false));
-  Assert(!Rate.Allowed(5,5,true,false)&&!Rate.Allowed(5,5,false,true));
-  Console.WriteLine("18 stock transitions and input guards passed");
-  var log=new Log();log.Add("launch_requested","test");log.SampleGame(Process.GetCurrentProcess());
-  log.bursts.Add(new Burst{referenceRpm=850,nearestMode=850,estimatedRpm=848});
-  log.bursts.Add(new Burst{referenceRpm=850,nearestMode=700,estimatedRpm=700});
-  log.bursts.Add(new Burst{referenceRpm=850});
-  log.bursts.Add(new Burst{referenceRpm=700,nearestMode=700,estimatedRpm=702});
-  var file=log.Export("..");
-  using(var f=File.OpenRead(file)){
-   var check=(Log)new DataContractJsonSerializer(typeof(Log)).ReadObject(f);
-   Assert(check.comparison.Count==3 && check.comparison[2].medianRpm==null);
-   var group=check.comparison[1];
-   Assert(group.medianRpm==774 && group.matched==1 && group.unresolved==1 && group.estimated==2 && group.attempts==3);
-   Assert(check.samples.Count==1&&check.events.Count==1&&check.target=="M-105 Stalwart");
+  var log=new Log{auditRequests=audit.requests,readbacks=db.history,edits=db.Edits()};var path=log.Export(Path.GetTempPath());
+  using(var f=File.OpenRead(path)){var saved=Catalog.Read<Log>(f);Check(saved.edits.Count==2&&saved.readbacks.Count==db.history.Count,"report");}
+  File.Delete(path);
+  db.draft.Clear();
+  foreach(var row in db.rows.Values){
+   if(row[4]=="raw")continue;
+   double n=row[5]!=""?double.Parse(row[5],Catalog.Inv):0;
+   if(!Catalog.Valid(row,n))n=row[6]!=""?double.Parse(row[6],Catalog.Inv):1;
+   if(Catalog.Valid(row,n))db.draft.Add(row[3],n);
   }
-  File.Delete(file);
-  Assert(Log.Field("\"buildid\"     \"987\"","buildid")=="987");
-  Console.WriteLine("Session JSON, Steam manifest and cadence tests passed.");
+  foreach(bool text in new[]{true,false}){
+   var output=new MemoryStream();int saved=db.Save(output,text);
+   var expected=db.draft;db.draft=new System.Collections.Generic.Dictionary<string,double>();
+   output.Position=0;Console.WriteLine(db.Import(output,text));
+   Check(saved==db.draft.Count&&db.draft.All(pair=>expected[pair.Key]==pair.Value),"bulk round trip");
+   db.draft=expected;
+  }
+  Console.WriteLine("Passed");
  }
 }

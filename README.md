@@ -1,40 +1,45 @@
-# HDE
+# HDE 0.3.0
 
-**Windows x64 · 0.2.0 · Experimental Stalwart controls**
+[Windows x64 executable](desktop/HDE.exe?raw=true) · [Source](desktop/) · [Previous Arsenal work](LEGACY.md)
 
-[Download HDE.exe](desktop/HDE.exe?raw=true) · [Source and update channel](desktop/) · [Previous Arsenal project](LEGACY.md)
+HDE edits numeric presets and reviews HFE diagnostics. Run the unsigned portable build with .NET Framework 4.8. The editor, search, preset files and archive reader run independently of Arsenal and HellForge. The old hotkeys, simulated input and audio meter are gone.
 
-HDE is a portable companion for the regular Steam version of Helldivers 2. It runs without Arsenal, HellForge or an in-game loader. HDE can request a stock fire mode through a keyboard shortcut while HD2 is running. It cannot change or verify the game's internal weapon stats. This is an unsigned test build for Windows with .NET Framework 4.8. Run as a normal user.
+**HDE cannot apply a draft directly to the running Steam game.** SHODAN Offline installs data with the game closed. Live HFE observations require an existing HFE session with diagnostics enabled. A recorded value alone does not establish a change in gameplay.
 
-## Live rate selection
+## Editing
 
-1. In HD2, equip the M-105. Bind the quick weapon function for the RPM side of the weapon wheel to **F6** as a press. Keep F9 free. Test F6 manually and check the order and current RPM in the wheel. If F6 does not cycle RPM, stop here.
-2. On **Stalwart control**, select the observed current rate and target. Reverse the order if necessary. Choose **Arm F9**, return to HD2 with the Stalwart equipped and menus closed, then press **F9 once** within 30 seconds.
-3. HDE requests one or two F6 taps and checks foreground process and modifier keys before each. Switching tabs cancels the plan. HD2 may ignore simulated input. Never use this with a different binding or weapon. Check the wheel after each request and click the observed Current rate in HDE to record the outcome, even if unchanged.
-4. **Export to Desktop** includes the requested transition, keys sent or cancellation, and your manual observations. If the command fails, compare a single-step request with a physical F6 press. HDE has no access to the equipped weapon or actual rate. The input path is unverified in game.
+1. Start with the Stalwart filter or clear it for all categories. Search terms match the item, field, internal ID and mapped SHODAN key. Select a row to see type, limits, units, shared status where known and the exact identity. A blank bound means the catalog did not specify it.
+2. Enter a number with a decimal point if needed and press Enter or **Stage value**. Blank cells mean unavailable. Zero is a real value. **Undo field** removes the draft override. Timing is the source catalog's expectation. Shared values may affect multiple items.
+3. **Save preset** writes a new HFE JSON or SHODAN TXT. Save both formats for a mixed draft. Existing files are protected. **Send to SHODAN** places a new numeric preset in `%LOCALAPPDATA%\SHODAN\StatEditor\import`. Reopen SHODAN Offline with a free preset slot, review and load the preset there. A full preset can replace existing overrides. Back up your settings first. Use SHODAN's own installation workflow with HD2 closed.
+4. **Import preset** merges supported numeric entries into the draft. **Open SSEO config** reads the local config. Review the skipped count. Unmatched numeric SHODAN triples remain editable under SHODAN only and can be saved as TXT. Their stat IDs, ranges and applicability are unverified. Non-numeric directives, strings, share codes, composite fields and settings are not round-tripped. Keep original files.
+5. HFE output uses version 1 hd2r-editor-preset with numeric hellforgeExpansion entries. Use the original editor's preset workflow. An HFE catalog can reject entries based on its build, context or dependencies.
 
-## Research findings
+## Automated reader
 
-[Weapon functions](https://allpatchnotes.com/g/helldivers-2/into-the-unjust-5-0-0) expose mode switching. The [Stalwart](https://helldivers.wiki.gg/wiki/M-105_Stalwart) has three stock rates. [HFE Apply](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/blob/c0ed025d383f56f4518892edf7f2853ce868895c/native/src/apply.inc) relies on the HellForge host for live values. [HD2 Mod Setting GUI](https://github.com/pat-pat-patrick/hd2-mod-setting-gui) requires a cooperating mod to consume settings. [BYOG](https://github.com/KEGstudios/Byog) documents a separate loader and a different supported build. None provides a verified standalone setter for Steam build 27243501. Custom RPM, damage, recoil and magazine edits remain unavailable.
+**Open HFE ZIP** reads session-events.json, research-values.jsonl and category files in an HFE research export without unpacking them to disk. Archive-only tuner definitions stay available for this editor session. Restart HDE before comparing different builds. **Watch HFE file** selects a session-events.json in the active hfe-capture session folder. Every two seconds HDE checks for a new snapshot and reads up to 20 complete pages from the neighboring research-values.jsonl. Select the new file when HFE creates another session. Backlogs take time to drain. HDE cannot generate these files for stock HD2.
 
-## Stalwart burst test
+| Column | Source |
+|---|---|
+| Draft | Local edits |
+| Before | HFE first pre-edit effective value, possibly with earlier overrides |
+| Requested | Most recent relevant HFE event for the ID |
+| Observed | SDK observation from that event |
+| Audit | Last separate audit sample in file order. It may predate the event. |
+| HFE result | HFE event status, or audit status if no event exists |
 
-1. Save HDE.exe in a writable folder and open it. Click **Launch HD2**. HDE starts the report before dispatching the Steam request. An already running game is detected while HDE is open, but earlier launch events cannot be recovered.
-2. Equip the M-105 Stalwart in game. Set the desired fire rate using the game's own weapon controls. Match the reference on the Burst test tab. Reference buttons label trials only.
-3. Choose **Arm F8**. Return to the game, press F8 just before firing, and fire continuously for four to five seconds. The meter samples six seconds from active HD2 audio sessions across Windows playback devices. If another app already uses F8, use **Capture after 5 s** and switch back to HD2. Release F8 in HDE after testing.
-4. In a quiet area repeat two or more times at 700, 850 and 1150 RPM. Avoid other gunfire. The meter sees all game sounds and cannot identify a particular weapon. Each estimate comes from playback timing. Inconclusive results and missing audio sessions stay in the report.
-5. Click **Export to Desktop** once after the tests, before closing HDE. Share that single HDE-Stalwart JSON file for analysis. No automatic upload occurs.
+**Readbacks** filters to fields with edit events. **Mismatches** shows latest event mismatches and latest failed audit comparisons. **Export to Desktop** writes one HDE-Research JSON with launch and process samples, drafts, retained edit events, audit requests and latest audit evidence for drafted IDs. The selected capture can belong to a separate game installation. The Steam build belongs to the locally detected game. No automatic upload.
 
-## Report and privacy
+## Mapping research and validation
 
-The report includes UTC launch and detection events, Steam build when available, file version, OS version, core count, process working set, CPU time, thread count, test labels, estimated cadence, confidence metrics and onset timings. Each trial includes output and session counts, sampling gaps and peak spacing agreement. The comparison section groups results by selected reference and separates matching estimates from unresolved tests. Median RPM includes all usable estimates for that reference. Samples are collected about every five seconds while HDE observes HD2. The report retains the latest 7,200 samples and 1,500 events. Game exit leaves the session available until HDE closes. No process memory reads, microphone, audio recording, chat, screenshots, player identifiers or raw logs. The optional F8 hotkey is registered only while armed.
+The generator reads [HFE catalogs](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/tree/0fc3dc907796babde71353bfa165cccbb163ae81/native), [transfer rules](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/blob/0fc3dc907796babde71353bfa165cccbb163ae81/native/src/shodan_transfer.h) and [SHODAN Offline 4.6.0](https://github.com/SHODAN-HORAI/SHODAN-Stat-Editor/blob/1072b9b8e8263508f700349fd1e209f51bc4275a/src/stat_editor_offline.lua). It joins object aliases to source weapon IDs and matches field keys, component and field position. It normalizes primary projectile and damage keys, excludes duplicate SHODAN destinations and keeps mounted variants distinct. It packages names and preset identities without process addresses. Credits to HFE maintainers and SHODAN-HORAI. See upstream source notices and licenses.
 
-## Updates and removal
+- Catalog build 25480438 has 86,813 static IDs across 25 categories plus 121 conditional one-handed candidates. 207 unsigned 64-bit references stay read-only to avoid precision loss.
+- 3,652 cross-editor candidates include 31 for the carried Stalwart. Source matches do not validate the current Steam build. Effects, units and availability can vary.
+- Bulk serializer tests round-tripped 86,727 HFE numeric fields and 3,652 mapped TXT entries. A separate research archive exercised both matched and failed readbacks. No user archives are distributed. Windows UI, external editor acceptance and in-game effects remain unverified.
+- This is partial parity. Structured reference pickers, transmog workflows, complete enemy preset semantics, native editor behavior and direct game interaction remain outside this build.
 
-Use **Updates & removal → Check for updates**. The app resolves the project's numeric GitHub ID, checks the owner and reads desktop/channel.json on main. Installation is manual within the app. HDE verifies the downloaded EXE against the channel SHA-256 and version, keeps a versioned .previous backup and asks you to restart HDE. Both the binary and digest are served by the same repository. This relies on its security and is not independent code signing. No HD2 restart is requested.
+## Build, updates and removal
 
-**Remove HDE** closes the app and asks Windows to confirm deletion of the running copy. Check the filename in the console before confirming. Unsaved diagnostics are discarded. Exported reports, earlier downloads, update backups, Windows and Steam records remain. The app installs no service or startup task.
+Run desktop/build.ps1 on Windows. To regenerate fields.gz from the pinned sources, run `python catalog.py <HFE checkout> <SHODAN checkout>` inside desktop. Tests run without a game. The optional archive regression uses a specific private fixture and is skipped in normal builds.
 
-## Development
-
-The app lives in desktop/. Update version constants in App.cs and Updates.cs together. Run desktop/build.ps1 on Windows, then commit the sources, HDE.exe and channel.json together. Only a newer version is offered. Validation to date covers all stock transitions in both directions, focus and expiry guards, synthetic cadence, noise rejection, Steam manifest parsing, JSON round trips and Windows executable metadata. Windows runtime and in-game tests are outstanding. The existing Arsenal sources are retained for history and do not run inside HDE.
+**Updates** checks the repository by numeric ID. Install, close and reopen HDE. Version and SHA-256 checks use the same repository as the executable. A previous executable is retained for rollback. **Remove HDE** asks Windows to delete the current copy after exit. Exports, presets, backups and system records remain.
