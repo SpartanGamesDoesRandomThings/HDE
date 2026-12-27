@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 
 public class Edit {public string id,shodan; public double value;}
 public class Reading {
- public int seq,elapsed_ms;
+ public int seq,elapsed_ms; public int? scene_code;
  public string kind,id,status;
  public double? requested_value,observed_value,first_pre_edit_effective,sdk_effective_baseline;
  public bool? accepted;

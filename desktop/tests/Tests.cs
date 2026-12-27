@@ -6,6 +6,46 @@ class Tests{
  static void Check(bool b,string name){if(!b)throw new Exception(name);}
  static MemoryStream From(string text){return new MemoryStream(Encoding.UTF8.GetBytes(text));}
  static void Main(string[] args){
+  var mlog=new Log();
+  var monitor=mlog.monitor;
+  monitor.Request();
+  Check(monitor.phase=="before process","launch");
+  var early=monitor.SignalEvent(new Signal{pid=311,kind="windows_process_stop",code="0x00000001",detail="WMI",time=DateTime.UtcNow});
+  Check(early.pid==311&&early.recentHfe==null,"early process stop");
+  monitor.Start(27);
+  var cursor=new WatchCursor();
+  var snap=new Capture{events=new[]{new Reading{seq=2,kind="tuner_apply",requested_value=121}}};
+  cursor.Feed(snap,monitor);
+  Check(monitor.changes.Count==1,"historical edits excluded");
+  snap.events=new[]{new Reading{seq=3,kind="game_state",scene_code=4},new Reading{seq=4,kind="tuner_apply",requested_value=400,id="capacity",accepted=true}};
+  cursor.Feed(snap,monitor);cursor.Feed(snap,monitor);
+  Check(monitor.phase=="HFE mission"&&monitor.changes.Count==3,"phase and dedup");
+  monitor.Change("draft_staged","capacity",250);
+  monitor.End("0xC0000005");
+  Check(monitor.incidents.Last().recentHfe.requested_value==400&&monitor.incidents.Last().kind=="nonzero_exit","exit evidence");
+  var fault=WindowsSignals.Parse(1000,"Application Error",new[]{"helldivers2.exe","","",@"C:\bin\game.dll","","","c0000005","","0x1B"},DateTime.UtcNow);
+  Check(fault.pid==27&&fault.kind=="windows_application_error"&&!fault.detail.Contains("bin"),"fault filter");
+  Check(WindowsSignals.Parse(1000,"Application Error",new[]{"other.exe"},DateTime.UtcNow)==null,"ignore unrelated apps");
+  Check(WindowsSignals.Parse(1002,"Application Hang",new[]{"helldivers2.exe"},DateTime.UtcNow).kind=="windows_hang","hang");
+  Check(monitor.followUps.Single().outcome=="process ended"&&monitor.followUps.Single().readback=="not observed","exit without readback");
+  monitor.Request();monitor.Start(28);
+  var late=monitor.SignalEvent(fault);
+  Check(late.attempt==1&&late.recentHfe==null,"late evidence");
+  monitor.End(null);Check(monitor.incidents.Last().kind=="process_disappeared"&&monitor.incidents.Last().recentHfe==null,"unknown exit");
+  monitor.Request();monitor.Start(29);
+  monitor.Receive(new Reading{seq=12,kind="tuner_apply",id="damage",requested_value=50});
+  monitor.Receive(new Reading{seq=13,kind="tuner_readback",id="damage",requested_value=50,observed_value=40,status="mismatch"});
+  monitor.followUps.Last().receivedUtc=DateTime.UtcNow.AddSeconds(-31).ToString("o");
+  monitor.UpdateChecks(false,false);
+  Check(monitor.followUps.Last().readback=="mismatch"&&monitor.followUps.Last().observed==40&&monitor.followUps.Last().outcome=="process present after 30 s","follow-up");
+  monitor.Receive(new Reading{seq=14,kind="tuner_readback",id="mag",requested_value=400,observed_value=400,status="matched"});
+  monitor.Receive(new Reading{seq=15,kind="tuner_apply",id="mag",requested_value=400,accepted=true});
+  Check(monitor.followUps.Last().observed==400,"HFE readback before apply");
+  var recover=Path.GetTempFileName();
+  mlog.Write(recover,true);mlog.Write(recover,true);
+  using(var file=File.OpenRead(recover))Check(Catalog.Read<Log>(file).monitor.incidents.Count==monitor.incidents.Count,"incident recovery");
+  File.Delete(recover);
+  Console.WriteLine("Launch / edits / crash / hang / retry / recovery passed");
   var db=new Catalog();
   string prefix="F8|weapons|M-105 Stalwart|",cap=prefix+"weapon.capacity";
   Console.WriteLine(db.rows.Count+" fields "+db.sh.Count+" links");

@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /out:HDE.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Runtime.Serialization.dll /r:System.IO.Compression.dll /resource:fields.gz,fields.gz App.cs Audit.cs Editor.cs Research.cs Updates.cs
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /out:HDE.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Runtime.Serialization.dll /r:System.IO.Compression.dll /resource:fields.gz,fields.gz App.cs Monitor.cs Audit.cs Editor.cs Research.cs Updates.cs
 if ($LASTEXITCODE -ne 0) { throw "HDE build failed" }
 & $csc /nologo /platform:x64 /out:Tests.exe /r:HDE.exe /r:System.Drawing.dll /r:System.Runtime.Serialization.dll tests\Tests.cs
 if ($LASTEXITCODE -ne 0) { throw "Test build failed" }

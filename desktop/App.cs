@@ -12,14 +12,14 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("HDE")]
 [assembly: AssemblyProduct("HDE")]
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyInformationalVersion("0.3.0")]
+[assembly: AssemblyVersion("0.3.1.0")]
+[assembly: AssemblyInformationalVersion("0.3.1")]
 public class App:Form{
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};
  Log log=new Log{source="Waiting for launch"};
  Audit audit=new Audit();
  Catalog db=new Catalog();
- int pid,seconds,nextSample,ticks;
+ int pid,seconds,nextSample;
  bool loading,updating,waiting,exited,dirty,removing;
  DateTime requested,gameStarted;
  Channel channel;
@@ -53,7 +53,7 @@ public class App:Form{
   var title=LabelAt("HDE    /    STAT EDITOR",20,15,281);title.Font=new Font("Segoe UI",16,FontStyle.Bold);title.ForeColor=Color.White;
   game=LabelAt("",308,16,318);
   launch=Btn("Launch HD2",635,14,126,Launch,true);
-  update=Btn("Updates   /   0.3.0",770,14,162,Check);
+  update=Btn("Updates   /   0.3.1",770,14,162,Check);
   Btn("Remove HDE",941,14,130,Remove);
   LabelAt("CATEGORY",20,60,200);LabelAt("SEARCH   /   ITEM, STAT OR ID",248,60,366);
   count=LabelAt("",630,60,445);
@@ -87,7 +87,7 @@ public class App:Form{
   Put(input,20,497,150,31);input.KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Enter){Stage(false);e.SuppressKeyPress=true;}};
   Btn("Stage value",180,492,131,delegate{Stage(false);},true);
   Btn("Undo field",322,492,113,delegate{Stage(true);});
-  Btn("Clear draft",446,492,120,delegate{if(MessageBox.Show("Discard every draft value?","HDE",MessageBoxButtons.YesNo)==DialogResult.Yes){db.draft.Clear();dirty=false;Filter();}});
+  Btn("Clear draft",446,492,120,delegate{if(MessageBox.Show("Discard every draft value?","HDE",MessageBoxButtons.YesNo)==DialogResult.Yes){log.monitor.Change("draft_cleared",null,null);db.draft.Clear();dirty=false;Filter();}});
   Btn("Send to SHODAN",582,492,180,SendPreset);LabelAt("Preset only  /  No live writes",779,493,294);
   reader=LabelAt("Readback   /   Open an HFE research ZIP or watch session-events.json.",20,536,1050);
   Btn("Watch HFE file",20,576,162,Watch);
@@ -97,11 +97,17 @@ public class App:Form{
   Btn("Mismatches",684,576,135,delegate{search.Clear();category.SelectedIndex=3;});
   Btn("Export to Desktop",829,576,242,Export,true);
   status=LabelAt("",20,621,1050);status.ForeColor=Color.White;
-  LabelAt("HFE catalog 25480438    /    SHODAN Offline 4.6.0    /    Readbacks belong to the selected capture and may be from another build.",20,658,1050);
+  monitorLabel=LabelAt("",20,658,682);
+  Btn("Mark gameplay",710,656,154,delegate{if(pid!=0){log.monitor.phase="gameplay (user)";log.monitor.Mark("gameplay_mark","User confirmed gameplay");}else message="Waiting for HD2.";});
+  Btn("Last incident",876,656,195,delegate{
+   if(!File.Exists(recovery)){message="No previous incident report found.";return;}
+   string dest=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"HDE-Incident-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+".json");
+   File.Copy(recovery,dest);message="Saved "+Path.GetFileName(dest)+" on Desktop.";
+  });
   category.SelectedIndexChanged+=delegate{Filter();};search.TextChanged+=delegate{Filter();};
-  Shown+=delegate{Filter();log.CheckInstall();Poll();RefreshStatus();timer.Tick+=delegate{Poll();if(++ticks%2==0)Scan();RefreshStatus();};timer.Start();};
+  Shown+=delegate{signals.Start();Filter();log.CheckInstall();Poll();RefreshStatus();timer.Tick+=delegate{Scan();Poll();RefreshStatus();};timer.Start();};
   FormClosing+=delegate(object s,FormClosingEventArgs e){
-   if(loading||updating||(!removing&&dirty&&MessageBox.Show("Close and discard unsaved draft changes?","HDE",MessageBoxButtons.YesNo)!=DialogResult.Yes)){e.Cancel=true;return;}timer.Stop();
+   if(loading||updating||(!removing&&dirty&&MessageBox.Show("Close and discard unsaved draft changes?","HDE",MessageBoxButtons.YesNo)!=DialogResult.Yes)){e.Cancel=true;return;}timer.Stop();signals.closed=true;if(tracked!=null)tracked.Dispose();
   };
  }
  static string Num(double? n){return n.HasValue?Catalog.Str(n.Value):"";}
@@ -119,6 +125,7 @@ public class App:Form{
   if(clear)db.draft.Remove(selected);
   else if(!double.TryParse(input.Text,NumberStyles.Float,Catalog.Inv,out n)||!Catalog.Valid(db.rows[selected],n)){message="Invalid or unsupported value. Check the type and range. Use a decimal point. 64-bit references are read-only.";RefreshStatus();return;}
   else db.draft[selected]=n;
+  log.monitor.Change(clear?"draft_removed":"draft_staged",selected,clear?(double?)null:db.draft[selected]);
   dirty=true;message=clear?"Removed from draft.":"Draft updated. Save a preset to use it in the corresponding editor.";
   if(clear){input.Clear();if(category.SelectedIndex==1)Filter();}grid.Invalidate();Counts();RefreshStatus();
  }
@@ -129,7 +136,7 @@ public class App:Form{
  void OpenConfig(){Merge(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SHODAN","StatEditor","config.txt"));}
  void Merge(string p){
   using(var f=File.OpenRead(p)){if(f.Length>16777216)throw new InvalidDataException();message=db.Import(f,p.EndsWith(".txt",StringComparison.OrdinalIgnoreCase));}
-  dirty=true;search.Clear();category.SelectedIndex=1;Filter();
+  log.monitor.Change("preset_merged",null,db.draft.Count);dirty=true;search.Clear();category.SelectedIndex=1;Filter();
  }
  void SendPreset(){
   using(var m=new MemoryStream()){
@@ -139,7 +146,7 @@ public class App:Form{
    Directory.CreateDirectory(home);
    string path=Path.Combine(home,"HDE-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".txt");
    using(var f=new FileStream(path+".tmp",FileMode.CreateNew,FileAccess.Write)){m.WriteTo(f);f.Flush(true);}
-   File.Move(path+".tmp",path);message="Preset queued. Reopen SHODAN Offline and check Presets. HD2 is unchanged.";
+   File.Move(path+".tmp",path);log.monitor.Change("shodan_queued",null,n);message="Preset queued. Reopen SHODAN Offline and check Presets. HD2 is unchanged.";
   }
  }
  void Save(){
@@ -152,7 +159,7 @@ public class App:Form{
     int n=db.Save(m,txt);int skip=db.draft.Count-n;
     if(skip>0&&MessageBox.Show(skip+" fields are unavailable in this format. Save only the "+n+" mapped fields?","HDE",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
     using(var f=new FileStream(d.FileName,FileMode.CreateNew,FileAccess.Write))m.WriteTo(f);
-    message=n+" saved, "+skip+" excluded.";dirty=skip>0;
+    log.monitor.Change(txt?"shodan_saved":"hfe_saved",null,n);message=n+" saved, "+skip+" excluded.";dirty=skip>0;
    }
   }
  }
@@ -161,7 +168,7 @@ public class App:Form{
   string p=Pick("HFE session events|session-events.json");if(p==null)return;
   var initial=Catalog.Load(p);
   reader.Text=db.Observe(initial,"Watching HFE");
-  watch=p;stamp="";audit=new Audit();Scan();
+  cursor=new WatchCursor();cursor.Feed(initial,log.monitor);log.archiveEvents.Clear();watch=p;stamp="";audit=new Audit();Scan();
  }
  async void OpenZip(){
   if(loading)return;
@@ -171,7 +178,7 @@ public class App:Form{
    var c=await Task.Run(()=>Catalog.Load(p));
    var extra=await Task.Run(()=>Catalog.ExtraFields(p));
    var checks=await Task.Run(()=>Audit.Archive(p));
-   reader.Text=db.Observe(c,"HFE archive");watch="";audit=checks;
+   reader.Text=db.Observe(c,"HFE archive");log.archiveEvents=c.events.Where(WatchCursor.Relevant).ToList();watch="";audit=checks;
    int added=0;
    foreach(var kv in extra){
     if(db.rows.ContainsKey(kv.Key)&&db.rows[kv.Key][0]!="Capture only")continue;
@@ -190,7 +197,7 @@ public class App:Form{
     if(audit.Tail(Path.Combine(f.DirectoryName,"research-values.jsonl"))){if(category.SelectedIndex==3)Filter();else grid.Invalidate();message=audit.latest.Count+" distinct audit fields read.";}
     return;
    }
-   reader.Text=db.Observe(Catalog.Load(watch),"Watching HFE");stamp=token;AfterRead();audit.Tail(Path.Combine(f.DirectoryName,"research-values.jsonl"));grid.Invalidate();
+   var capture=Catalog.Load(watch);reader.Text=db.Observe(capture,"Watching HFE");cursor.Feed(capture,log.monitor);if(exited)savePending=true;stamp=token;AfterRead();audit.Tail(Path.Combine(f.DirectoryName,"research-values.jsonl"));grid.Invalidate();
   }catch{reader.Text="Waiting for a complete HFE snapshot. Previous results may be stale.";stamp="";}
  }
  void AfterRead(){
@@ -210,46 +217,102 @@ public class App:Form{
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
  void Launch(){
   if(pid!=0 || waiting)return;
-  if(log.events.Count>0 && MessageBox.Show("Start a fresh session? Export first to keep your current results.","HDE",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-  log=new Log{source="HDE Steam launch"};clock="--:--";
-  seconds=0;exited=false;requested=DateTime.UtcNow;
+  log.source="HDE Steam launch";clock="--:--";log.monitor.Request();
+  log.launchDrafts.Add(new LaunchDraft{attempt=log.monitor.attempt,edits=db.Edits()});if(log.launchDrafts.Count>8)log.launchDrafts.RemoveAt(0);
+  seconds=0;exited=false;requested=lastRequest=DateTime.UtcNow;
   log.Add("launch_requested","steam://rungameid/553850");log.CheckInstall();
   try{Process.Start(new ProcessStartInfo("steam://rungameid/553850"){UseShellExecute=true});
    waiting=true;log.gameState="Starting";message="Steam request sent. Watching for HD2...";log.Add("steam_dispatch","Accepted by Windows");
-  }catch(Exception e){message="Steam launch failed. Check Steam, then retry.";log.Add("launch_failed",e.GetType().Name);log.gameState="Failed";}
+  }catch(Exception e){message="Steam launch failed. Check Steam, then retry.";log.Add("launch_failed",e.GetType().Name);log.gameState="Failed";log.monitor.Mark("launch_failed",e.GetType().Name);savePending=true;}
   Invalidate();
+ }
+ [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr handle);
+ readonly WindowsSignals signals=new WindowsSignals();
+ WatchCursor cursor=new WatchCursor();
+ Process tracked;
+ bool windowSeen,hung;
+ int hungTicks;
+ Label monitorLabel;
+ DateTime lastRequest=DateTime.MinValue;
+ string recovery=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HDE","Last-incident.json");
+ bool savePending;
+ void StartGame(Process game){
+  pid=game.Id;tracked=game;windowSeen=hung=false;hungTicks=0;
+  try{tracked.EnableRaisingEvents=true;}catch{log.Add("exit_handle","unavailable");}
+  seconds=nextSample=0;gameStarted=DateTime.UtcNow;
+  if(!waiting&&(exited||log.monitor.attempt==0))log.monitor.attempt++;
+  waiting=false;exited=false;log.gameState="Running";
+  log.monitor.Start(pid);log.CheckInstall();log.Add("game_detected","helldivers2.exe");
+  message="HD2 detected. Watching launch, responsiveness and exit.";
+ }
+ void CloseGame(){
+  string code=null;
+  try{if(tracked.HasExited)code="0x"+unchecked((uint)tracked.ExitCode).ToString("X8");}catch{}
+  if(tracked!=null)tracked.Dispose();tracked=null;
+  log.monitor.End(code);log.Add("game_exited",code??"Exit code unavailable");pid=0;exited=true;log.gameState="Ended";
+  message="HD2 ended. Keep HDE open for late Windows reports, then export.";savePending=true;
+ }
+ void Window(Process game){
+  try{
+   var h=game.MainWindowHandle;if(h==IntPtr.Zero)return;
+   if(!windowSeen){windowSeen=true;log.monitor.Mark("window_seen","A window does not confirm gameplay.");}
+   if(IsHungAppWindow(h)){
+    if(++hungTicks>=3&&!hung){hung=true;log.monitor.Mark("window_unresponsive","Three consecutive checks");savePending=true;}
+   }else{
+    hungTicks=0;
+    if(hung){hung=false;log.monitor.Mark("window_recovered","Responding again");savePending=true;}
+   }
+  }catch{}
+ }
+ void DrainSignals(){
+  var data=log.monitor;data.processTrace=signals.traceStatus;data.windowsLog=signals.logStatus;
+  foreach(var s in signals.Drain().OrderBy(x=>x.time)){
+   if(s.detail.StartsWith("steam.exe")&&(s.time<lastRequest||s.time>lastRequest.AddMinutes(3)))continue;
+   if(s.kind=="windows_process_stop"&&waiting&&pid==0&&s.time>=requested&&!data.incidents.Any(x=>x.pid==s.pid&&x.kind=="process_detected"&&x.attempt<data.attempt)){
+    waiting=false;exited=true;log.gameState="Ended";data.phase="startup / process missed by poll";
+   }
+   data.SignalEvent(s);
+   savePending=true;
+  }
  }
  void Poll(){
   try{
    Process[] games=Process.GetProcessesByName("helldivers2");
    try{
-    if(games.Length==0){
-     if(pid!=0){log.Add("game_exited","Process no longer present");pid=0;exited=true;log.gameState="Ended";message="Session ended. Your research is ready to export.";}
-     if(waiting && (DateTime.UtcNow-requested).TotalSeconds>180){waiting=false;log.gameState="Timeout";message="HD2 was not seen in 3 minutes. Still watching.";log.Add("timeout","Steam startup");}
+    Process game=games.FirstOrDefault(g=>g.Id==pid)??games.FirstOrDefault();
+    if(pid!=0&&(game==null||pid!=game.Id))CloseGame();
+    if(game==null){
+     if(waiting&&(DateTime.UtcNow-requested).TotalSeconds>180){waiting=false;log.gameState="Timeout";message="HD2 was not detected within 3 minutes. Still watching.";log.Add("timeout","Steam startup");log.monitor.Mark("launch_timeout","No process observed");savePending=true;}
     }else{
-     Process game=games[0];
-     if(pid!=game.Id){
-      if(pid!=0){log.Add("restart","HD2 process changed");}
-      if(!waiting && !exited && pid==0)log.source="Detected externally launched game";
-      pid=game.Id;seconds=nextSample=0;gameStarted=DateTime.UtcNow;waiting=false;exited=false;log.gameState="Running";
-      log.CheckInstall();log.Add("game_detected","helldivers2.exe");message="HD2 detected. Preset drafts remain separate from game data.";
+     if(pid==0){
+      if(!waiting&&!exited)log.source="Detected externally launched game";
+      StartGame(game);
      }
      seconds=Math.Max(0,(int)(DateTime.UtcNow-gameStarted).TotalSeconds);
-     log.gameState="Running";
-     if(seconds>=nextSample){log.SampleGame(game);nextSample=seconds+5;}
+     if(seconds>=60&&log.monitor.phase=="startup"){log.monitor.phase="running / scene unknown";log.monitor.Mark("running","60 seconds since detection");}
+     Window(game);log.monitor.UpdateChecks(false,hung);log.gameState=hung?"Unresponsive":"Running";
+     if(seconds>=nextSample){log.SampleGame(game);nextSample=seconds+2;}
      clock=String.Format("{0:00}:{1:00}",seconds/60,seconds%60);
     }
-   }finally{foreach(var game in games)game.Dispose();}
+   }finally{foreach(var g in games)if(g!=tracked)g.Dispose();}
   }catch(Exception e){if(log.gameState!="Query failed")log.Add("process_query",e.GetType().Name);log.gameState="Query failed";}
-  Invalidate();
+  DrainSignals();
+  if(savePending&&!loading){
+   try{Snapshot();Directory.CreateDirectory(Path.GetDirectoryName(recovery));log.Write(recovery,true);savePending=false;}
+   catch{message="Could not write recovery report. Use Export to Desktop.";savePending=false;}
+  }
+  monitorLabel.Text=log.monitor.lastSignal+"    |    "+log.monitor.changes.Count+" changes    |    "+log.monitor.incidents.Count+" events";
+ }
+ void Snapshot(){
+  log.auditFields=audit.latest.Count;log.auditPages=audit.pages;
+  log.auditRequests=audit.requests;
+  log.draftEvidence=db.draft.Keys.Where(k=>audit.latest.ContainsKey(k)).Select(k=>audit.latest[k]).ToList();
+  log.readbacks=db.history;log.edits=db.Edits();log.captureSource=db.source;
  }
  void Export(){
   try{
    if(loading){message="Wait for the selected archive to finish loading.";return;}
-   log.auditFields=audit.latest.Count;log.auditPages=audit.pages;
-   log.auditRequests=audit.requests;
-   log.draftEvidence=db.draft.Keys.Where(k=>audit.latest.ContainsKey(k)).Select(k=>audit.latest[k]).ToList();
-   log.readbacks=db.history;log.edits=db.Edits();log.captureSource=db.source;log.Add("export_requested","Session snapshot");
+   Scan();DrainSignals();Snapshot();log.Add("export_requested","Session snapshot");
    string name=log.Export(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
    message="Desktop  /  "+Path.GetFileName(name);
   }catch(Exception e){message="Export failed ("+e.GetType().Name+"). Check Desktop access and retry.";}

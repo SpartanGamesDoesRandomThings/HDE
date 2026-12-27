@@ -1,4 +1,4 @@
-# HDE 0.3.0
+# HDE 0.3.1
 
 [Windows x64 executable](desktop/HDE.exe?raw=true) · [Source](desktop/) · [Previous Arsenal work](LEGACY.md)
 
@@ -14,9 +14,20 @@ HDE edits numeric presets and reviews HFE diagnostics. Run the unsigned portable
 4. **Import preset** merges supported numeric entries into the draft. **Open SSEO config** reads the local config. Review the skipped count. Unmatched numeric SHODAN triples remain editable under SHODAN only and can be saved as TXT. Their stat IDs, ranges and applicability are unverified. Non-numeric directives, strings, share codes, composite fields and settings are not round-tripped. Keep original files.
 5. HFE output uses version 1 hd2r-editor-preset with numeric hellforgeExpansion entries. Use the original editor's preset workflow. An HFE catalog can reject entries based on its build, context or dependencies.
 
+## Launch and crash diagnostics
+
+Start HDE before testing. Use **Launch HD2** so the report includes the request, Steam dispatch and any failure before detection. Leave HDE open through the exit and for at least 15 seconds afterward for delayed Windows reports. A retry keeps the earlier timeline. Launch attempts snapshot the current draft, which does not establish that a preset was installed.
+
+- HDE polls HD2 every second. It records the first window, process samples every two seconds, sustained unresponsiveness, recovery, changes of process, exit codes when accessible and a timeout after three minutes without detection. A zero code does not prove a normal exit. An unexplained disappearance does not prove forced termination.
+- The optional WMI stop trace can catch short-lived processes between polls. Windows Application Error 1000 and Application Hang 1002 reports are filtered to HD2 and to Steam near a launch request. HDE retains event times, process IDs and limited fault metadata. No memory dumps or full Windows logs are collected. Missing permissions, provider delays and abrupt shutdowns can leave gaps. Check monitor.windowsLog and monitor.processTrace.
+- **Watch HFE file** before editing in HFE. Existing rows form a baseline. New scene codes identify loading, ship and mission phases. Without scene evidence use **Mark gameplay** once in a mission. The first minute otherwise uses a startup estimate, followed by an unknown running phase. Watched files do not identify the Steam PID. Select only a file for the current game.
+- The report keeps draft actions separate from watched requests, acceptance, reset and readback events. Watch times are receipt times. Archive events have only relative timing and stay separate. The monitor.followUps list checks for a readback, process loss, sustained hang or 30 seconds of continued process presence. The last relevant watch event within 120 seconds provides context for incidents. Neither timing nor a successful readback proves gameplay effects or crash causality.
+- **Export to Desktop** creates the combined report. Launch failure, timeout, hang, exit and Windows fault evidence also trigger a rolling recovery snapshot at `%LOCALAPPDATA%\HDE\Last-incident.json`. **Last incident** copies it to the Desktop, including after HDE restarts. Later incidents replace this file. It can include stat values and remains after removing HDE. No upload is automatic.
+- The reader retains up to 16,384 actions, 4,096 follow-ups, 1,024 incidents, eight launch drafts and 7,200 performance samples. A total system crash before the next save can prevent recovery.
+
 ## Automated reader
 
-**Open HFE ZIP** reads session-events.json, research-values.jsonl and category files in an HFE research export without unpacking them to disk. Archive-only tuner definitions stay available for this editor session. Restart HDE before comparing different builds. **Watch HFE file** selects a session-events.json in the active hfe-capture session folder. Every two seconds HDE checks for a new snapshot and reads up to 20 complete pages from the neighboring research-values.jsonl. Select the new file when HFE creates another session. Backlogs take time to drain. HDE cannot generate these files for stock HD2.
+**Open HFE ZIP** reads session-events.json, research-values.jsonl and category files in an HFE research export without unpacking them to disk. Archive-only tuner definitions stay available for this editor session. Restart HDE before comparing different builds. **Watch HFE file** selects a session-events.json in the active hfe-capture session folder. Every second HDE checks for a new snapshot and reads up to 20 complete pages from the neighboring research-values.jsonl. Select the new file when HFE creates another session. Backlogs take time to drain. HDE cannot generate these files for stock HD2.
 
 | Column | Source |
 |---|---|
