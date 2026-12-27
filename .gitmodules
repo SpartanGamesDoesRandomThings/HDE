@@ -1,0 +1,3 @@
+[submodule "upstream/Hellforge-Expansion"]
+	path = upstream/Hellforge-Expansion
+	url = https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion.git

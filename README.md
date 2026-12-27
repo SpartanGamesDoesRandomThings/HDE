@@ -1,4 +1,31 @@
-# HFE Arsenal 0.3.0
+# HFE Arsenal
+
+## Original HellForge Expansion import
+
+[HFE 0.9.5 source](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/tree/c0ed025d383f56f4518892edf7f2853ce868895c/native) is pinned under `upstream/Hellforge-Expansion`. This is the original editor, including its native SDK headers, F7 renderer, tuners, presets, ammo wheel and tests. No upstream files are modified.
+
+To stage the authentic player package in a working checkout, run
+
+```sh
+git submodule update --init --depth 1 upstream/Hellforge-Expansion
+python import_hfe.py
+```
+
+An optional first argument accepts the original local player ZIP. The importer checks the pinned release hash, source revision, DLL identity and exports, runs upstream asset reconstruction and compares all 66 source-backed files. Output goes to `dist/HellForge-Expansion-0.9.5`. It refuses to overwrite a previous import.
+
+**Runtime status** — This imports the native mod for development. The staged package still requires HellForge. There is no working Arsenal-only build of the native editor.
+
+| Original component | Required host functionality |
+| --- | --- |
+| [Startup and F7 screens](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/blob/c0ed025d383f56f4518892edf7f2853ce868895c/native/src/console.cpp#L2287) | HfApi version 17 or later, build 25480438, stats_source, add_screen and game-thread callbacks |
+| [Apply and readback](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/blob/c0ed025d383f56f4518892edf7f2853ce868895c/native/src/apply.inc) | Session state, native live records and stat setters, ownership and refresh support |
+| [Lua bridge](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/blob/c0ed025d383f56f4518892edf7f2853ce868895c/native/sdk/hellforge_lua.h) | A running HellForge host and LuaJIT FFI. The included data patch only forwards a key binding. |
+
+The [Arsenal deployer](https://docs.rsnl.gg/mod-management/deployment) installs patches. [Boot Mod Loader](https://github.com/pat-pat-patrick/boot-mod-loader) runs Lua 5.1 addons. Neither supplies the required native SDK. The existing Lua package below is a separate project and cannot run the original editor.
+
+---
+
+## Legacy Lua package 0.3.0
 
 [Download HFE-Arsenal-0.3.0.zip](https://github.com/SpartanGamesDoesRandomThings/HFE-Arsenal/raw/main/HFE-Arsenal-0.3.0.zip)
 
