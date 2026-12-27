@@ -1,24 +1,44 @@
-# HFE Arsenal
+# HFE Arsenal 0.1.0
 
-Experimental split install for **local HellForge sessions** with HellForge Expansion 0.9.5. Arsenal manages the optional Mod Bindings Menu integration. HellForge loads the native F7 editor and gameplay features. The patch alone cannot open the editor on stock Helldivers 2.
+Experimental F7 loadout planner for Helldivers 2. Install both mods through Arsenal. No HellForge, DLL, external settings app or manual game file edits are required.
 
-[Download the Arsenal bindings ZIP](https://github.com/SpartanGamesDoesRandomThings/HFE-Arsenal/raw/main/HFE-Bindings-Arsenal-0.9.5.zip) · [Original HFE release](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/releases/tag/v0.9.5-experimental)
+[Download HFE-Arsenal-0.1.0.zip](https://github.com/SpartanGamesDoesRandomThings/HFE-Arsenal/raw/main/HFE-Arsenal-0.1.0.zip) · [Boot Mod Loader releases](https://github.com/pat-pat-patrick/boot-mod-loader/releases)
 
-## Install and test
+## Install
 
-1. Back up your presets. Close the game. Use Windows x64, HellForge SDK 17 and local game build 25480438. The optional bridge needs a compatible HD2-Addon loader with LuaJIT FFI and CowboyBingus Mod Bindings Menu with the extended API.
-2. Use the paired core ZIP or run `python build.py` with Python 3.10+ to create both ZIPs under `dist`. To work offline, pass the original player ZIP as the first argument.
-3. In HellForge, choose **Mods → Add mods** and select **HFE-Core-HellForge-0.9.5.zip**. Replace the existing HFE installation and enable it. The full upstream ZIP already includes the patch, so avoid combining it with the Arsenal ZIP.
-4. In Arsenal, confirm **Settings → Directories** points to the separate local HellForge game copy containing bin and data. If Arsenal cannot target that copy, stop and use the original HFE package alone. Keep the Steam installation separate.
-5. In an isolated profile choose **Add Mod → Files**, select **HFE-Bindings-Arsenal-0.9.5.zip**, enable it and deploy. Check for conflicts with 9ba626afa44a3aa3 and confirm the patch remains staged after HellForge starts. Launch the local session through HellForge.
-6. Check **Open Expansion editor** under **HellForge Expansion** in Mod Bindings Menu. Rebind to an unused key, press once to open and again to close, then restore F7. F7 alone can work through native fallback even if Arsenal deployment failed.
+1. Close the game. Create a clean Arsenal profile. Remove any earlier HFE Bindings test package from this profile.
+2. Add a compatible **Boot Mod Loader** release ZIP through **Add Mod → Files**. Only one mod can own boot. HFE does not bundle the game's boot script.
+3. Add **HFE-Arsenal-0.1.0.zip** through the same dialog. Select the actual mod ZIP, not the GitHub source archive. Enable both, deploy and launch.
+4. On the ship, press F7. Try F9, type liberator, press Enter to finish searching and Enter again to save. Close with F7. Restart to check persistence.
 
-To roll back, close the game, remove the bindings mod from the isolated Arsenal profile, confirm its files are gone and replace the core in HellForge with the original player ZIP.
+This is a Lua port of a subset of HFE. The original native editor remains separate. The catalog contains 253 entries across ten categories from HFE 0.9.5 Experimental, build 25480438. Names and reference sections may differ from current equipment. Plans store one choice per category. They do not equip items or change game stats. Live tuners, ammunition switching, enemy spawns, camera overrides and the original preset format depend on native functionality absent here.
 
-## Verification and credits
+## Controls
 
-The builder pins the original release by SHA-256 and compares every output member against the input. Only the three data patch files move to Arsenal. Both empty sidecars match upstream. The unchanged DLL, manifest, Lua source, licenses and credits stay with the core.
+Game input remains active while the panel is visible. Use the menu away from combat.
 
-To repeat the simulated input test, extract the bindings ZIP and run `lua test_binding.lua 9ba626afa44a3aa3.patch_0` with Lua 5.3+. The test mocks the menu and native binding channel. Arsenal import, local staging and in-game behavior still need Windows testing.
+| Key | Action |
+| --- | --- |
+| F7 | Show or hide panel |
+| Left / Right | Switch category |
+| Up / Down, Page Up / Page Down | Browse, jump seven items |
+| F9 | Start or cancel global search. Type letters, numbers or spaces. Backspace edits, Down finds the next match and Enter exits search. |
+| Enter | Save or clear the highlighted item in the current plan |
+| F2 | Cycle three local plans |
+| F3 | Keep the plan and stopwatch on screen when closing |
+| F4 | Toggle compact mode |
+| F5 / F6 | Start or pause the manual stopwatch / reset it |
 
-[Original Lua source](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/blob/c0ed025d383f56f4518892edf7f2853ce868895c/native/bridge/open_editor.lua) · [HFE credits](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/blob/main/native/CREDITS.txt) · [Arsenal import](https://docs.rsnl.gg/mod-management/adding-mods) · [Deployment](https://docs.rsnl.gg/mod-management/deployment)
+## Diagnostics and removal
+
+Check `%APPDATA%\Arrowhead\Helldivers2\boot_mod_loader.log` for `mods/hfe/arsenal`. If absent, confirm both mods deployed, check for another boot replacement and verify loader support for your game build. If present but invisible, check for F7 conflicts and try again on the ship. The overlay waits for a non-main UI world.
+
+Plans use `%APPDATA%\Arrowhead\Helldivers2\hfe_arsenal_v1.txt`. A failed save keeps edits in memory for the session. To uninstall, disable HFE Arsenal and redeploy. Remove Boot Mod Loader only if no other mods need it. Keep the plan file for later or delete it to reset plans.
+
+## Build and checks
+
+Run `python build.py` with Python 3.10+ or pass the original [HFE player ZIP](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/releases/tag/v0.9.5-experimental) as an argument. The builder verifies its SHA-256, extracts display metadata and reuses the single-resource archive layout with a distinct Lua resource ID. Only the new Lua addon and empty sidecars ship.
+
+Extract the ZIP and run `lua5.1 test.lua 9ba626afa44a3aa3.patch_0`. The simulation covers controls, scene changes, persistence and write failure. The archive was also checked with the [Boot Mod Loader reader](https://github.com/pat-pat-patrick/boot-mod-loader/tree/a6e935999f0cbe4a591041dbccdcc874f032fc53). Arsenal import, real keyboard input, rendering and gameplay still need testing on Windows.
+
+[HFE source and credits](https://github.com/SpartanGamesDoesRandomThings/Hellforge-Expansion/tree/c0ed025d383f56f4518892edf7f2853ce868895c/native) · [Stingray UI reference](https://github.com/pat-pat-patrick/mod-lag-watchdog) · [Arsenal import guide](https://docs.rsnl.gg/mod-management/adding-mods)
