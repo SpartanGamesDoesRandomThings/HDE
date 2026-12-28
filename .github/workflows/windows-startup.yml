@@ -1,0 +1,41 @@
+name: Windows startup
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/windows-startup.yml']
+permissions:
+  contents: read
+jobs:
+  launch:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Launch published HDE
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content desktop/channel.json -Raw | ConvertFrom-Json).version
+          $start = Get-Date
+          $p = Start-Process -FilePath (Resolve-Path desktop/HDE.exe).Path -PassThru
+          try {
+            for ($i=0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              $p.Refresh()
+              if ($p.HasExited) { break }
+              Write-Host $p.MainWindowTitle
+              if ($i -gt 6 -and $p.MainWindowTitle.Contains("HDE $version") -and $p.MainWindowTitle.Contains("Stat editor") -and $p.Responding) {
+                if ($p.CloseMainWindow() -and $p.WaitForExit(8000) -and $p.ExitCode -eq 0) { exit 0 }
+                break
+              }
+            }
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start} -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*HDE.exe*' } | Format-List Message
+            Get-Content "$env:LOCALAPPDATA\HDE\startup.log" -ErrorAction SilentlyContinue
+            throw "Editor startup or normal shutdown failed"
+          } finally {
+            if (!$p.HasExited) { $p.Kill() }
+          }
+      - name: Build and run regression tests
+        shell: powershell
+        run: ./desktop/build.ps1
