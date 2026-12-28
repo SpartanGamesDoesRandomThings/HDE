@@ -12,8 +12,8 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("HDE")]
 [assembly: AssemblyProduct("HDE")]
-[assembly: AssemblyVersion("0.3.1.0")]
-[assembly: AssemblyInformationalVersion("0.3.1")]
+[assembly: AssemblyVersion("0.3.2.0")]
+[assembly: AssemblyInformationalVersion("0.3.2")]
 public class App:Form{
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};
  Log log=new Log{source="Waiting for launch"};
@@ -22,7 +22,7 @@ public class App:Form{
  int pid,seconds,nextSample;
  bool loading,updating,waiting,exited,dirty,removing;
  DateTime requested,gameStarted;
- Channel channel;
+ bool restarting;
  string message="Select a field and enter a value. Drafts do not write to HD2.",clock="--:--";
  string watch="",stamp="",selected="";
  List<string[]> visible=new List<string[]>();
@@ -45,15 +45,15 @@ public class App:Form{
   a.Click+=delegate{try{run();}catch(Exception e){message=e.Message;}RefreshStatus();};return a;
  }
  void RefreshStatus(){status.Text=message;game.Text=log.gameState+"    /    "+log.build+"    /    "+clock;launch.Enabled=pid==0&&!waiting;}
- public App(){
-  Text="HDE   /   Stat editor";AutoScaleMode=AutoScaleMode.None;
+ public App(string[] args){
+  Text="HDE "+Updates.VersionText+"   /   Stat editor";AutoScaleMode=AutoScaleMode.None;
   ClientSize=new Size(1092,700);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
   StartPosition=FormStartPosition.CenterScreen;BackColor=Color.FromArgb(19,22,28);
   Font=new Font("Segoe UI",10);
   var title=LabelAt("HDE    /    STAT EDITOR",20,15,281);title.Font=new Font("Segoe UI",16,FontStyle.Bold);title.ForeColor=Color.White;
   game=LabelAt("",308,16,318);
   launch=Btn("Launch HD2",635,14,126,Launch,true);
-  update=Btn("Updates   /   0.3.1",770,14,162,Check);
+  update=Btn("Updates   /   "+Updates.VersionText,770,14,162,Check);
   Btn("Remove HDE",941,14,130,Remove);
   LabelAt("CATEGORY",20,60,200);LabelAt("SEARCH   /   ITEM, STAT OR ID",248,60,366);
   count=LabelAt("",630,60,445);
@@ -105,9 +105,9 @@ public class App:Form{
    File.Copy(recovery,dest);message="Saved "+Path.GetFileName(dest)+" on Desktop.";
   });
   category.SelectedIndexChanged+=delegate{Filter();};search.TextChanged+=delegate{Filter();};
-  Shown+=delegate{signals.Start();Filter();log.CheckInstall();Poll();RefreshStatus();timer.Tick+=delegate{Scan();Poll();RefreshStatus();};timer.Start();};
+  Shown+=delegate{signals.Start();Filter();RestoreUpdate(args);log.CheckInstall();Poll();RefreshStatus();timer.Tick+=delegate{Scan();Poll();RefreshStatus();};timer.Start();};
   FormClosing+=delegate(object s,FormClosingEventArgs e){
-   if(loading||updating||(!removing&&dirty&&MessageBox.Show("Close and discard unsaved draft changes?","HDE",MessageBoxButtons.YesNo)!=DialogResult.Yes)){e.Cancel=true;return;}timer.Stop();signals.closed=true;if(tracked!=null)tracked.Dispose();
+   if(loading||updating||(!restarting&&!removing&&dirty&&MessageBox.Show("Close and discard unsaved draft changes?","HDE",MessageBoxButtons.YesNo)!=DialogResult.Yes)){e.Cancel=true;return;}timer.Stop();signals.closed=true;if(tracked!=null)tracked.Dispose();
   };
  }
  static string Num(double? n){return n.HasValue?Catalog.Str(n.Value):"";}
@@ -206,12 +206,14 @@ public class App:Form{
   message=db.history.Count+" events read. Select Readbacks to review the latest value per field.";
  }
  [STAThread]
- static void Main(){
+ static void Main(string[] args){
   if(Environment.OSVersion.Platform==PlatformID.Win32NT) SetProcessDPIAware();
   System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+  int parent;
+  if(args.Length==3&&args[0]=="--handoff"&&int.TryParse(args[2],out parent)){Updates.Handoff(args[1],parent);return;}
   bool created;using(var m=new Mutex(true,"Local\\HDE_Stalwart_Research_010",out created)){
-   if(!created){MessageBox.Show("HDE is already open.");return;} Application.Run(new App());
+   if(!created){MessageBox.Show("HDE is already open.");return;} Application.Run(new App(args));
   }
  }
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -317,18 +319,59 @@ public class App:Form{
    message="Desktop  /  "+Path.GetFileName(name);
   }catch(Exception e){message="Export failed ("+e.GetType().Name+"). Check Desktop access and retry.";}
  }
- void Check(){
-  if(updating)return;
-  updating=true;var c=channel;
-  message=c==null?"Contacting GitHub...":"Downloading and checking the release...";
-  ThreadPool.QueueUserWorkItem(delegate{
-   string msg;Channel found=null;
-   try{
-    if(c==null){found=Updates.Check();msg=found==null?"HDE is up to date.":"Version "+found.version+" available.";}
-    else{Updates.Install(c,Application.ExecutablePath);msg="Update installed. Close and reopen HDE. Keep the .previous backup for rollback.";}
-   }catch(Exception e){msg="Update unavailable ("+e.GetType().Name+"). Check connectivity and folder permissions.";}
-   BeginInvoke((Action)delegate{updating=false;channel=found;update.Text=found==null?"Check updates":"Install "+found.version;message=msg;RefreshStatus();Invalidate();});
-  });
+ void RestoreUpdate(string[] args){
+  if(args.Length!=2||(args[0]!="--resume"&&args[0]!="--rollback"))return;
+  string token=args[1],file=null;
+  try{
+   file=Updates.State(token);
+   var state=RestartState.Load(file);
+   bool rollback=args[0]=="--rollback";
+   if((rollback?state.prior:state.next)!=Updates.VersionText)throw new InvalidDataException("Restart version mismatch.");
+   state.Restore(db);log=state.session;dirty=state.dirty;log.app="HDE "+Updates.VersionText;
+   log.Add("update_restart",state.prior+" to "+Updates.VersionText);
+   audit.requests=log.auditRequests??new List<AuditRow>();audit.pages=log.auditPages;
+   foreach(var r in log.draftEvidence??new List<AuditRow>())audit.latest[r.id]=r;
+   watch=state.watch??"";
+   foreach(var r in state.fields)if(!category.Items.Contains(r[0]))category.Items.Add(r[0]);
+   if(category.Items.Contains(state.category))category.SelectedItem=state.category;
+   search.Text=state.query;Filter();
+   int index=visible.FindIndex(r=>r[3]==state.field);
+   if(index>=0){grid.SelectedIndices.Add(index);grid.EnsureVisible(index);input.Text=state.input;}
+   if(watch!=""){stamp="";audit=new Audit();Scan();}
+   else if(db.history.Count>0)reader.Text="Restored readbacks. Reopen the archive to reload the full audit.";
+   message=(rollback?"Update rolled back. Running ":"Updated and restarted. Running ")+"HDE "+Updates.VersionText+"   /   "+db.draft.Count+" draft values restored.";
+   status.ForeColor=rollback?Color.Salmon:Color.LightGreen;
+   try{File.Delete(file);}catch{}
+   Updates.Confirm(token);
+  }catch(Exception ex){
+   message="Restart recovery failed. "+ex.Message;
+   MessageBox.Show(this,message+"\nYour recovery file was retained at "+file,"HDE restart");
+  }
+ }
+ async void Check(){
+  if(updating||loading){message="Wait for the current operation to finish.";return;}
+  updating=true;update.Enabled=false;update.Text="Checking...";status.ForeColor=Color.White;
+  message="Checking for updates. Running HDE "+Updates.VersionText+".";RefreshStatus();
+  try{
+   var c=await Task.Run(()=>Updates.Check());
+   if(c==null){message="HDE "+Updates.VersionText+" is up to date.";MessageBox.Show(this,message,"HDE updates");return;}
+   if(loading){message="Finish loading the archive before updating.";return;}
+   if(MessageBox.Show(this,"Update HDE "+Updates.VersionText+" to "+c.version+" and restart HDE now?\n\nStaged edits will be restored. HD2 stays open. Monitoring pauses during restart.","Update available",MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes){message="Update postponed.";return;}
+   Enabled=false;update.Text="Downloading...";message="Downloading HDE "+c.version+"...";RefreshStatus();
+   var data=await Task.Run(()=>Updates.Download(c));
+   update.Text="Restarting...";message="Saving your draft and starting HDE "+c.version+"...";RefreshStatus();Refresh();
+   timer.Stop();Snapshot();
+   var state=new RestartState{prior=Updates.VersionText,next=c.version,hash=c.sha256,session=log,dirty=dirty,query=search.Text,category=category.Text,field=selected,input=input.Text,watch=watch};
+   foreach(var key in db.draft.Keys)state.fields.Add(db.rows[key]);
+   string path=Application.ExecutablePath;
+   await Task.Run(()=>Updates.Prepare(path,c,data,state));
+   restarting=true;updating=false;Close();
+  }catch(Exception ex){
+   message="Update failed. "+ex.Message;
+   MessageBox.Show(this,message+"\nRunning HDE "+Updates.VersionText+". Check your connection and write access to the app folder.","HDE updates",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+  }finally{
+   if(!restarting){updating=false;Enabled=true;update.Enabled=true;update.Text="Updates   /   "+Updates.VersionText;timer.Start();RefreshStatus();}
+  }
  }
  void Remove(){
   if(loading||updating)return;

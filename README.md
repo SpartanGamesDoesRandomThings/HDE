@@ -1,4 +1,4 @@
-# HDE 0.3.1
+# HDE 0.3.2
 
 [Windows x64 executable](desktop/HDE.exe?raw=true) · [Source](desktop/) · [Previous Arsenal work](LEGACY.md)
 
@@ -53,4 +53,8 @@ The generator reads [HFE catalogs](https://github.com/SpartanGamesDoesRandomThin
 
 Run desktop/build.ps1 on Windows. To regenerate fields.gz from the pinned sources, run `python catalog.py <HFE checkout> <SHODAN checkout>` inside desktop. Tests run without a game. The optional archive regression uses a specific private fixture and is skipped in normal builds.
 
-**Updates** checks the repository by numeric ID. Install, close and reopen HDE. Version and SHA-256 checks use the same repository as the executable. A previous executable is retained for rollback. **Remove HDE** asks Windows to delete the current copy after exit. Exports, presets, backups and system records remain.
+**Updating from 0.3.1 or earlier** — Save your edits and export any current report, check for updates, select Install, then close and reopen the same copy once. The old updater keeps its existing window until you exit. Confirm the running version in the title bar.
+
+**Starting in 0.3.2** — Select **Updates** and confirm the proposed version. HDE verifies the download, saves the draft and session report, then starts a temporary helper. The helper waits for HDE to exit, replaces the executable, keeps a unique .previous backup and launches the updated window. It attempts to restore the prior copy if the new process fails to start or exits before acknowledging startup. A startup timeout reports the backup location without forcing the new process to close. HD2 stays open. Monitoring pauses during restart. Reopen an archive for the complete audit. On success the temporary restart file under `%LOCALAPPDATA%\HDE` is removed. Recovery failures retain it. Use a writable folder. The channel and executable use the same GitHub repository for version and SHA-256 verification.
+
+**Remove HDE** asks Windows to delete the current copy after exit. Exports, presets, backups and system records remain.

@@ -5,6 +5,30 @@ using System.Text;
 class Tests{
  static void Check(bool b,string name){if(!b)throw new Exception(name);}
  static MemoryStream From(string text){return new MemoryStream(Encoding.UTF8.GetBytes(text));}
+ static void CheckUpdater(Catalog db){
+  var dir=Path.Combine(Path.GetTempPath(),"HDE test "+Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(dir);
+  try{
+   var path=Path.Combine(dir,"HDE portable.exe");var stage=path+".new";var backup=path+".previous";
+   var bytes=File.ReadAllBytes("HDE.exe");var hash=Updates.Hash(bytes);
+   Check(System.Diagnostics.FileVersionInfo.GetVersionInfo("HDE.exe").ProductVersion==Updates.VersionText,"version");
+   File.WriteAllText(path,"old");File.WriteAllBytes(stage,bytes);
+   try{Updates.Swap(path,stage,backup,new string('0',64));throw new Exception("bad package accepted");}catch(InvalidDataException){}
+   Check(File.ReadAllText(path)=="old"&&!File.Exists(backup),"bad hash did not replace");
+   Updates.Swap(path,stage,backup,hash);
+   Check(File.ReadAllText(backup)=="old"&&Updates.Hash(File.ReadAllBytes(path))==hash,"swap and backup");
+   File.Replace(backup,path,null);
+   Check(File.ReadAllText(path)=="old","rollback");
+   var state=new RestartState{session=new Log(),dirty=true,query="Stalwart",input="123.5",category="Draft",next=Updates.VersionText};
+   db.Import(From("0123456789ABCDEF health 21.5"),true);
+   state.session.edits=db.Edits();
+   foreach(var key in db.draft.Keys)state.fields.Add(db.rows[key]);
+   string session=Path.Combine(dir,"state.json");state.Save(session);
+   var loaded=RestartState.Load(session);var restored=new Catalog();loaded.Restore(restored);
+   Check(loaded.dirty&&loaded.query=="Stalwart"&&loaded.input=="123.5"&&restored.draft.Count==db.draft.Count&&db.draft.All(x=>restored.draft[x.Key]==x.Value),"restart state");
+   Console.WriteLine("Verified checksum rejection, swap, backup, rollback and restart with "+restored.draft.Count+" fields");
+  }finally{Directory.Delete(dir,true);}
+ }
  static void Main(string[] args){
   var mlog=new Log();
   var monitor=mlog.monitor;
@@ -100,6 +124,7 @@ class Tests{
    Check(saved==db.draft.Count&&db.draft.All(pair=>expected[pair.Key]==pair.Value),"bulk round trip");
    db.draft=expected;
   }
+  CheckUpdater(db);
   Console.WriteLine("Passed");
  }
 }
