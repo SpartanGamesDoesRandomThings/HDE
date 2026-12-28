@@ -1,10 +1,14 @@
-# HDE 0.3.2
+# HDE 0.3.3
 
 [Windows x64 executable](desktop/HDE.exe?raw=true) · [Source](desktop/) · [Previous Arsenal work](LEGACY.md)
 
 HDE edits numeric presets and reviews HFE diagnostics. Run the unsigned portable build with .NET Framework 4.8. The editor, search, preset files and archive reader run independently of Arsenal and HellForge. The old hotkeys, simulated input and audio meter are gone.
 
 **HDE cannot apply a draft directly to the running Steam game.** SHODAN Offline installs data with the game closed. Live HFE observations require an existing HFE session with diagnostics enabled. A recorded value alone does not establish a change in gameplay.
+
+## Startup recovery
+
+If an older copy exits before opening a window, download HDE.exe directly and launch it from a writable folder. Confirm HDE 0.3.3 in the window title. This release fixes a missing .NET Framework method called during catalog initialization. The Windows startup check launches the published executable before rebuilding. If a failure persists, inspect `%LOCALAPPDATA%\HDE\startup.log` for the last startup stage and exceptions. Review any local paths before sharing.
 
 ## Editing
 
