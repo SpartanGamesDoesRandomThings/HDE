@@ -37,7 +37,7 @@ public class Catalog {
   using(var sr=new StreamReader(new GZipStream(raw,CompressionMode.Decompress))){
    string line;
    while((line=sr.ReadLine())!=null){
-    var r=line.Split('\t');rows.Add(r[3],r);
+    var r=line.Split(new[]{'\t'});rows.Add(r[3],r);
     if(r[10]!="")sh.Add(r[10],r[3]);
     if(r[11]!="")standard[r[11]]=standard.ContainsKey(r[11])?null:r[3];
    }
@@ -73,7 +73,7 @@ public class Catalog {
    using(var reader=new StreamReader(stream)){
     string line;
     while((line=reader.ReadLine())!=null){
-     string str=line.Split('#')[0].Trim();
+     string str=line.Split(new[]{'#'})[0].Trim();
      if(str==""||str.StartsWith("name ")||str.StartsWith("desc "))continue;
      var a=Regex.Split(str,@"\s+");string id;double v;
      if(a.Length==3&&Regex.IsMatch(a[0],"^[0-9A-Fa-f]{16}$")&&Regex.IsMatch(a[1],"^[A-Za-z0-9_]{1,128}$")&&double.TryParse(a[2],NumberStyles.Float,Inv,out v)){

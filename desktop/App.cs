@@ -12,8 +12,8 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("HDE")]
 [assembly: AssemblyProduct("HDE")]
-[assembly: AssemblyVersion("0.3.2.0")]
-[assembly: AssemblyInformationalVersion("0.3.2")]
+[assembly: AssemblyVersion("0.3.3.0")]
+[assembly: AssemblyInformationalVersion("0.3.3")]
 public class App:Form{
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};
  Log log=new Log{source="Waiting for launch"};
@@ -105,7 +105,7 @@ public class App:Form{
    File.Copy(recovery,dest);message="Saved "+Path.GetFileName(dest)+" on Desktop.";
   });
   category.SelectedIndexChanged+=delegate{Filter();};search.TextChanged+=delegate{Filter();};
-  Shown+=delegate{signals.Start();Filter();RestoreUpdate(args);log.CheckInstall();Poll();RefreshStatus();timer.Tick+=delegate{Scan();Poll();RefreshStatus();};timer.Start();};
+  Shown+=delegate{Startup.Log("Window shown");signals.Start();Filter();RestoreUpdate(args);log.CheckInstall();Poll();RefreshStatus();timer.Tick+=delegate{Scan();Poll();RefreshStatus();};timer.Start();Startup.Log("Editor ready");};
   FormClosing+=delegate(object s,FormClosingEventArgs e){
    if(loading||updating||(!restarting&&!removing&&dirty&&MessageBox.Show("Close and discard unsaved draft changes?","HDE",MessageBoxButtons.YesNo)!=DialogResult.Yes)){e.Cancel=true;return;}timer.Stop();signals.closed=true;if(tracked!=null)tracked.Dispose();
   };
@@ -201,19 +201,18 @@ public class App:Form{
   }catch{reader.Text="Waiting for a complete HFE snapshot. Previous results may be stale.";stamp="";}
  }
  void AfterRead(){
-  foreach(var e in db.history)if(!db.rows.ContainsKey(e.id))db.rows.Add(e.id,new[]{"Capture only",e.id.Split('|').First(),e.id,e.id,"u64","","","","", "0","",""});
+  foreach(var e in db.history)if(!db.rows.ContainsKey(e.id))db.rows.Add(e.id,new[]{"Capture only",e.id.Split(new[]{'|'}).First(),e.id,e.id,"u64","","","","", "0","",""});
   if(category.SelectedIndex==2||category.SelectedIndex==3)Filter();else grid.Invalidate();
   message=db.history.Count+" events read. Select Readbacks to review the latest value per field.";
  }
- [STAThread]
- static void Main(string[] args){
+ internal static void RunEditor(string[] args){
   if(Environment.OSVersion.Platform==PlatformID.Win32NT) SetProcessDPIAware();
   System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   int parent;
   if(args.Length==3&&args[0]=="--handoff"&&int.TryParse(args[2],out parent)){Updates.Handoff(args[1],parent);return;}
   bool created;using(var m=new Mutex(true,"Local\\HDE_Stalwart_Research_010",out created)){
-   if(!created){MessageBox.Show("HDE is already open.");return;} Application.Run(new App(args));
+   if(!created){MessageBox.Show("HDE is already open.");return;} Startup.Log("Building editor");Application.Run(new App(args));Startup.Log("Closed normally");
   }
  }
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
