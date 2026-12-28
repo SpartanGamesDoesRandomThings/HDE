@@ -1,6 +1,6 @@
 # HDE 0.3.3
 
-[Windows x64 executable](desktop/HDE.exe?raw=true) · [Source](desktop/) · [Previous Arsenal work](LEGACY.md)
+[Windows x64 ZIP](HDE-0.3.3-Windows-x64.zip?raw=true) · [Windows x64 executable](desktop/HDE.exe?raw=true) · [Source](desktop/) · [Previous Arsenal work](LEGACY.md)
 
 HDE edits numeric presets and reviews HFE diagnostics. Run the unsigned portable build with .NET Framework 4.8. The editor, search, preset files and archive reader run independently of Arsenal and HellForge. The old hotkeys, simulated input and audio meter are gone.
 
