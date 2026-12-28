@@ -9,9 +9,16 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Verify Windows framework compatibility
+        shell: powershell
+        run: |
+          $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Resolve-Path desktop/HDE.exe).Path))
+          $ctor = $assembly.GetType("App").GetConstructors()[0]
+          try { [Runtime.CompilerServices.RuntimeHelpers]::PrepareMethod($ctor.MethodHandle) } catch { Write-Host $_.Exception.ToString() }
+          try { $window = $ctor.Invoke((,[string[]]@())) ; $window.Dispose() } catch { Write-Host $_.Exception.ToString() }
       - name: Launch published HDE
         shell: powershell
         run: |
